@@ -73,13 +73,13 @@ namespace AutoChess.Game
             return new EquipmentTable(new List<EquipmentDef>
             {
                 // ── 散件（#12①：基础件，持分支指针；数值维持占位）──
-                new EquipmentDef(1, "物理散件", "攻击 +8", EquipmentKind.Component,
+                new EquipmentDef(1, "铁剑", "攻击 +8", EquipmentKind.Component,
                     new[] { M(StatKind.AttackPower, StatOp.Flat, 8f) },
                     new[] { 11, 12, 13 }, 0),
-                new EquipmentDef(2, "法术散件", "法强 +8", EquipmentKind.Component,
+                new EquipmentDef(2, "魔珠", "法强 +8", EquipmentKind.Component,
                     new[] { M(StatKind.AbilityPower, StatOp.Flat, 8f) },
                     new[] { 21, 22 }, 0),
-                new EquipmentDef(3, "防御散件", "生命 +40、双抗 +5", EquipmentKind.Component,
+                new EquipmentDef(3, "鳞甲", "生命 +40、双抗 +5", EquipmentKind.Component,
                     new[]
                     {
                         M(StatKind.MaxHp, StatOp.Flat, 40f),
@@ -89,21 +89,21 @@ namespace AutoChess.Game
                     new[] { 31, 32, 33 }, 0),
 
                 // ── 大件：物理三分支（#12②；升级费 7 金）──
-                new EquipmentDef(11, "输出", "攻击 +20、攻击额外 +15%，普攻吸血 15%", EquipmentKind.Finished,
+                new EquipmentDef(11, "饮血剑", "攻击 +20、攻击额外 +15%，普攻吸血 15%", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.AttackPower, StatOp.Flat, 20f),
                         M(StatKind.AttackPower, StatOp.Percent, 15f),
                     }, null, 7,
                     hookFactory: u => new CombatHookLibrary.LifestealHook(new[] { u }, 15f, ModSourceId.EquipmentBase + 11)),
-                new EquipmentDef(12, "暴击", "暴击率 +20%、暴伤 +100%，击杀叠 10% 穿透（封顶 50%）", EquipmentKind.Finished,
+                new EquipmentDef(12, "处刑之刃", "暴击率 +20%、暴伤 +100%，击杀叠 10% 穿透（封顶 50%）", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.CritChance, StatOp.Flat, 20f),
                         M(StatKind.CritDamage, StatOp.Flat, 100f),
                     }, null, 7,
                     hookFactory: u => new CombatHookLibrary.KillPenStackHook(u, 10, 50, ModSourceId.EquipmentBase + 12)),
-                new EquipmentDef(13, "攻速", "攻击 +20、攻速 +15%，普攻叠 5% 增伤（封顶 50%）", EquipmentKind.Finished,
+                new EquipmentDef(13, "疾风连弩", "攻击 +20、攻速 +15%，普攻叠 5% 增伤（封顶 50%）", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.AttackPower, StatOp.Flat, 20f),
@@ -112,14 +112,14 @@ namespace AutoChess.Game
                     hookFactory: u => new CombatHookLibrary.AttackAmpStackHook(u, 5, 50, ModSourceId.EquipmentBase + 13)),
 
                 // ── 大件：法术两分支（升级费 7 金）──
-                new EquipmentDef(21, "回蓝", "命中回蓝 +5、每秒回蓝 +2、起手蓝 +15", EquipmentKind.Finished,
+                new EquipmentDef(21, "蓝晶坠", "命中回蓝 +5、每秒回蓝 +2、起手蓝 +15", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.ManaPerHit, StatOp.Flat, 5f),
                         M(StatKind.ManaRegenPerSecond, StatOp.Flat, 2f),
                         M(StatKind.InitialMana, StatOp.Flat, 15f),
                     }, null, 7),
-                new EquipmentDef(22, "法强", "法强 +40、法强额外 +25%", EquipmentKind.Finished,
+                new EquipmentDef(22, "秘法典", "法强 +40、法强额外 +25%", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.AbilityPower, StatOp.Flat, 40f),
@@ -127,21 +127,21 @@ namespace AutoChess.Game
                     }, null, 7),
 
                 // ── 大件：防御三分支（升级费 5 金）──
-                new EquipmentDef(31, "生命", "生命 +300、生命额外 +10%，每秒回复已损生命 5%", EquipmentKind.Finished,
+                new EquipmentDef(31, "巨人腰带", "生命 +300、生命额外 +10%，每秒回复已损生命 5%", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.MaxHp, StatOp.Flat, 300f),
                         M(StatKind.MaxHp, StatOp.Percent, 10f),
                     }, null, 5,
                     hookFactory: u => new CombatHookLibrary.LostHpRegenHook(u, 5, ModSourceId.EquipmentBase + 31)),
-                new EquipmentDef(32, "物防", "物防 +35、生命 +150，每 2 秒灼伤周围敌人其最大生命的 2.5%", EquipmentKind.Finished,
+                new EquipmentDef(32, "荆棘之甲", "物防 +35、生命 +150，每 2 秒灼伤周围敌人其最大生命的 2.5%", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.Armor, StatOp.Flat, 35f),
                         M(StatKind.MaxHp, StatOp.Flat, 150f),
                     }, null, 5,
                     hookFactory: u => new CombatHookLibrary.BurnAuraHook(u, 2.5f, 2, ModSourceId.EquipmentBase + 32)),
-                new EquipmentDef(33, "魔抗", "法抗 +40、受法术伤害降低 30%，每 2 秒回复自身最大生命的 2.5%", EquipmentKind.Finished,
+                new EquipmentDef(33, "禁魔斗篷", "法抗 +40、受法术伤害降低 30%，每 2 秒回复自身最大生命的 2.5%", EquipmentKind.Finished,
                     new[]
                     {
                         M(StatKind.MagicResist, StatOp.Flat, 40f),

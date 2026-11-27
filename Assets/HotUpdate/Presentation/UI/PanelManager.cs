@@ -18,6 +18,7 @@ namespace AutoChess.Presentation
         Settlement = 8,     // 结算面板（4U4）
         ExitConfirm = 9,    // 退出确认（4U4）
         DevStub = 10,       // 开发期链路验收桩（4U0；4U1 真界面就位后退役）
+        Loading = 11,       // 转场加载面板（4U3 用户拍板：备↔战切换时遮住相机视角转换；GamePrepSwtichPanel）
     }
 
     /// <summary>

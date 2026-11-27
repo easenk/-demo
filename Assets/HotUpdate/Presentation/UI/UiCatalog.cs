@@ -19,6 +19,28 @@ namespace AutoChess.Presentation
         public const string PackageLocation = "Assets/Res/UI/" + PackageName;
 
         private static readonly Dictionary<int, string> PortraitUrls = new Dictionary<int, string>(18);
+        private static readonly Dictionary<int, string> EquipmentIconUrls = new Dictionary<int, string>(16);
+        private static string _mainRoleUrl;
+
+        /// <summary>棋子信息卡组件（Item_MainRole）的包内 url——棋盘格/备战卡 roleBox 装载器装它
+        ///（4U3 loader 制：格上棋子 = roleBox.url = 本值 + component 内刷立绘/名字）。
+        /// 双姿势取值：GetItemURL 查无时按包内 item 手拼标准 url（同构兜底——dump 实证
+        /// GetItemURL 对该组件偶发空返回，手拼 "ui://包id+组件id" 与其实现一致）。</summary>
+        public static string MainRoleUrl
+        {
+            get
+            {
+                if (_mainRoleUrl != null) return _mainRoleUrl;
+                _mainRoleUrl = UIPackage.GetItemURL(PackageName, "Item_MainRole");
+                if (string.IsNullOrEmpty(_mainRoleUrl))
+                {
+                    UIPackage pkg = UIPackage.GetByName(PackageName);
+                    PackageItem item = pkg?.GetItemByName("Item_MainRole");
+                    if (item != null) _mainRoleUrl = "ui://" + pkg.id + item.id;
+                }
+                return _mainRoleUrl;
+            }
+        }
 
         /// <summary>棋子立绘的包内 url（null = 越界 id；url 为 null/空 = 包内缺资源——调用方置空槽显示）。</summary>
         public static string PortraitUrl(int charId)
@@ -38,6 +60,25 @@ namespace AutoChess.Presentation
             foreach (SynergyDef def in GameTables.Default.Synergies.All)
                 if (def.Id == id) return def.DisplayName;
             return string.Empty;
+        }
+
+        /// <summary>装备图标的包内 url（批次4U2）。资源名约定 = 装备显示名（用户 2026-11-21 发布包内
+        /// 11 张图标以「铁剑/魔珠/鳞甲/饮血剑/处刑之刃/疾风连弩/蓝晶坠/秘法典/巨人腰带/荆棘之甲/禁魔斗篷」
+        /// 中文实名入包）——查 EquipmentTable 拿 DisplayName 再换 url，显示名与资源名单一真源。
+        /// 越界 id / 表外 id / 包内缺资源 = null（调用方置空槽显示）。</summary>
+        public static string EquipmentIconUrl(int defId)
+        {
+            if (defId <= 0) return null;
+            if (EquipmentIconUrls.TryGetValue(defId, out string url)) return url;
+
+            EquipmentTable table = GameTables.Default.Equipment;
+            if (table == null) return null;
+            EquipmentDef def = table.Get(defId);
+            if (def.Id == 0) return null;
+
+            url = UIPackage.GetItemURL(PackageName, def.DisplayName);
+            EquipmentIconUrls[defId] = url;   // 缺资源也缓存（null=GetItemURL 查无时返回 null）——包更新后重开一局即重新解析
+            return url;
         }
     }
 }

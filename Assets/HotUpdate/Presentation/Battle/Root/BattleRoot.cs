@@ -38,9 +38,15 @@ namespace AutoChess.Presentation
         private BattlePreviewer _previewer;
         private TimelinePlayer _player;
         private UnitActorView _view;
+        private BoardCardView _boardCards;            // 4U3 制式改版：备战期场上=FGUI 按钮卡（序列帧立牌退役）
+        private EquipmentPanel _equipPanel;            // 4U3：升级页（点卡上装备槽/背包装备格弹出）
+        private PrepHudPanel _hud;                    // 4U3：备战主 HUD（战斗期视觉切换/判定口注入源）
+        private CameraDirector _cameraDirector;       // 4U3：双姿态导演（战斗斜视角记录；备战被全屏底图覆盖）
+        private UnitInfoCardHover _infoCard;           // 4U3：场上棋子头顶信息卡（锚在按钮卡上方）
         private uint _seed = 20261104u;
         private bool _busy;
         private bool _lastWon;
+        private bool _transitioning;                   // 4U3：转场防重入（遮罩-切姿态-揭幕时序中）
         private readonly List<string> _log = new List<string>(16);
 
         // ── 排空闸门（批次4E）：null=不在战斗播放期；开闸后 _gateReason 记最近一次原因 ──
@@ -85,13 +91,48 @@ namespace AutoChess.Presentation
             UiRoot.Init();
             UiRoot.RefreshCameraStack();   // 直开 Main 的开发流程兜底（正常链路 SceneFlowDriver 已在场景激活时挂过）
 
-            // 4U1：会话先立（真面板经 provider 拿会话——重开一局自动跟随新会话），再登记两个真面板
-            //（备战主面板 PrepHudPanel + 商店弹层 ShopPanel，Package1 真包——UiPackageLoader 生产路径首验在此兑现）
-            // 并开备战主面板；DevStubPanel 已退役删除（UiFoundationTests 用自带探针面板，零引用）。
+            // 4U1→4U3：会话先立（真面板经 provider 拿会话——重开一局自动跟随新会话），再登记真面板
+            //（备战主面板 PrepHudPanel + 商店弹层 ShopPanel + 升级页 EquipmentPanel + 转场加载面板，Package1 真包）；
+            // 4U2 装备备战期场上 3D 表示（PrepBoardView）与场景交互控制器（BoardInteractionController）；
+            // 4U3 视角双姿态（用户拍板：进入游戏/备战期=棋盘正上方顶视，战斗期=斜视角）+ 头顶信息卡。
             NewRun();
-            UiRoot.Panels.Register(new PrepHudPanel(UiRoot.Events, UiRoot.Panels, () => _session, PlayNext));
+            _equipPanel = new EquipmentPanel(UiRoot.Events, () => _session);
+            UiRoot.Panels.Register(_equipPanel);
+            Action<int, int> openEquipPanel = (unitId, slot) => _equipPanel.ShowFor(unitId, slot);
+
+            // 4U3：相机双姿态导演——Bind 记录场景初始姿态为战斗姿态（斜视角真源），
+            // 随后立刻切备战顶视（用户拍板「进入游戏和备战期时视角=棋盘正上方」）
+            var camGo = new GameObject("CameraDirector");
+            camGo.transform.SetParent(transform, false);
+            _cameraDirector = camGo.AddComponent<CameraDirector>();
+            _cameraDirector.Bind(Camera.main);
+            _cameraDirector.Apply(CameraDirector.Pose.Prep);
+
+            // 4U3 制式改版（2026-11-21 用户拍板）：场上棋子以 FGUI 按钮卡呈现（备战期不建 3D 序列帧立牌，
+            // 场景射线交互状态机退役）——棋盘=PrepPanel 的 board 容器 48 格 loader 制（拖曳=更新装载器 url）。
+            // 装配序：HUD 建并【先 Open】（视图建立=GrabChildren 跑完，board 容器才可取）→ 信息卡 →
+            // 按钮卡（board 注入）→ 双向后注入（HUD↔按钮卡 的判定口互注）。
+            var hud = new PrepHudPanel(UiRoot.Events, UiRoot.Panels, () => _session, PlayNext,
+                openEquipPanel, itemIndex => _equipPanel.ShowForInventory(itemIndex));
+            UiRoot.Panels.Register(hud);
             UiRoot.Panels.Register(new ShopPanel(UiRoot.Events, UiRoot.Panels, () => _session));
-            UiRoot.Panels.Open(PanelId.MainHud);
+            UiRoot.Panels.Register(new LoadingPanel(UiRoot.Events));   // 4U3：转场加载面板（GamePrepSwtichPanel）
+            UiRoot.Panels.Open(PanelId.MainHud);   // 先开——HUD 视图建立（board/trash/orebox 子件抓取完成）
+
+            _infoCard = new UnitInfoCardHover(() => _session, id => _boardCards?.CardTopCenter(id),
+                openEquipPanel);   // 4U3（2026-11-26）：点选场上棋子弹 Item_eqInfo，点其装备槽开升级页
+            _boardCards = new BoardCardView(UiRoot.Events, () => _session, hud.Board, id => _infoCard.ShowFor(id));
+
+            hud.SetBoardRefs(_boardCards.CardAt, _boardCards.DropCell);
+            _boardCards.SetProbes(hud.IsPointerOverBench, hud.IsPointerOverTrash, hud.SetTrashVisible);
+            _hud = hud;   // 战斗期视觉切换（开战隐藏备战组/转场恢复）用
+        }
+
+        /// <summary>4U2：进备战时清上一场战斗演员（空 BeginBattle——秒胜链同款清台路径）。
+        /// PrepBoardView 重建前调用，防两套立牌叠影。</summary>
+        private void ClearBattleStage()
+        {
+            _view.BeginBattle(null, null, ProjectileEffectPlan.Empty, _charIdByUnit);
         }
 
         // ─────────────────────── 视觉资产（批次4C：烘焙 SO 预载 + 撮合解析） ───────────────────────
@@ -173,6 +214,7 @@ namespace AutoChess.Presentation
         private void OnDestroy()
         {
             if (_player != null) _player.Finished -= OnPlaybackFinished;
+            _boardCards?.Unbind(UiRoot.Events);   // 4U3：按钮卡订阅随 BattleRoot 寿命摘除
         }
 
         // ─────────────────────── 对局与会话构建 ───────────────────────
@@ -184,41 +226,21 @@ namespace AutoChess.Presentation
             UiRoot.Events.Attach(bus);
             if (!_session.StartRun()) { Log("StartRun 被拒——调试对局建立失败"); return; }
 
-            // L8 满级 + 注资 + 优先买技能/远程大户（4D 验收口径：画面要可验收——弹道与技能视觉有得演；
-            // 与预演基准的随机买是两码事，调试驱动不复现压测分布）。货架按优先级挑最靠前的买，
-            // 没有想要的就刷新（限量 60 次——300 金的刷新预算 120，余量买人足够）。
+            // 4U3 用户拍板（2026-11-21）：调试驱动=真玩法形态——开局注资 300 金 + 3 件基础散件
+            // （铁剑/魔珠/鳞甲——验证装备穿戴/升级/拆卸链），等级/经验/商店保持初始（StartRun 出厂态），
+            // 棋子由玩家自己买。旧「L8 优先买满备战席」口径退役。
             _session.Eco.AddGold(300);
-            while (_session.Eco.Level < 8)
-                if (!_session.BuyXp()) break;
-            int[] prefer = { 10, 12, 13, 16, 9, 11, 14, 18, 15, 6, 2, 5, 8, 4, 1, 3, 7, 17 };
-            int guard = 0, refreshGuard = 0;
-            while (_session.Bench.Count < GameSession.BenchCapacity && guard++ < 300)
-            {
-                int slot = -1, bestRank = int.MaxValue;
-                for (int i = 0; i < ShopSystem.Slots; i++)
-                {
-                    int id = _session.Shop.Offers[i].Id;
-                    if (id == 0) continue;
-                    int rank = Array.IndexOf(prefer, id);
-                    if (rank >= 0 && rank < bestRank) { bestRank = rank; slot = i; }
-                }
-                if (slot < 0)
-                {
-                    if (refreshGuard++ >= 60 || !_session.RefreshShop()) break;
-                    continue;
-                }
-                if (!_session.Buy(slot))
-                {
-                    if (refreshGuard++ >= 60 || !_session.RefreshShop()) break;
-                    continue;
-                }
-            }
-            Log($"调试对局就绪：种子 {_seed} · L{_session.Eco.Level} · 备战席 {_session.Bench.Count} 人 —— 点「开战」逐场播放");
+            _session.AddEquipment(1);
+            _session.AddEquipment(2);
+            _session.AddEquipment(3);
+            Log($"调试对局就绪：种子 {_seed} · 注资 300 金 + 3 件散件 · 棋子自购 —— 点「开战」逐场播放");
         }
 
         // ─────────────────────── 驱动链（面板入口） ───────────────────────
 
-        /// <summary>开战并播放下一场（面板按钮与验收脚本的统一入口）。</summary>
+        /// <summary>开战并播放下一场（面板按钮与验收脚本的统一入口）。
+        /// 4U3：备→战方向有转场——开战请求先过转场（加载面板盖屏 → 切斜视角 → 揭幕）再开演，
+        /// 玩家不会看见相机瞬变。FillBoard 自动摆阵退役（2026-11-21 用户拍板：棋子玩家自己摆）。</summary>
         public void PlayNext()
         {
             if (_busy) { Log("预演/播放中——不可重入"); return; }
@@ -230,8 +252,62 @@ namespace AutoChess.Presentation
             if (_session.Phase != GamePhase.Prep) { Log($"当前 {_session.Phase} 不可开战"); return; }
 
             ConsumeGates();
-            FillBoard();
+
+            // 门禁前置（2026-11-27 修复「后期进战斗空场卡死」）：矿没捡完 / 策略没选完时 StartBattle 会纯拒绝，
+            // 而转场早已把备战组藏了、开战按钮也一起藏了——玩家被丢在空战台上再也点不回来。
+            // 所以把门禁判断挪到转场【之前】：拒绝就地打日志，备战界面原样保留。
+            if (_session.OresOnGround.Count > 0)
+            {
+                Log($"开战被拒：场上有 {_session.OresOnGround.Count} 块晶矿还没捡——先点晶矿区捡完再开战");
+                return;
+            }
+            if (_session.HasPolicyChoice)
+            {
+                Log("开战被拒：还有待选策略没选");
+                return;
+            }
+
+            TransitionAndPlay();
+        }
+
+        /// <summary>4U3 备→战转场时序：遮罩盖稳 → 隐藏备战组（BKClip 底图等）+ 切战斗姿态 → 揭幕 → 开演
+        ///（战斗从揭幕后第 0 秒开始播，玩家不漏开头；async void + Unity 同步上下文续接，4U1 同款纪律）。</summary>
+        private async void TransitionAndPlay()
+        {
+            if (_transitioning)
+            {
+                _cameraDirector?.Apply(CameraDirector.Pose.Battle);   // 转场中降级：无遮罩瞬切
+                _hud?.SetPhaseVisual(false);
+                RunPreviewAndPlay();
+                return;
+            }
+            _transitioning = true;
+            try
+            {
+                UiRoot.Panels.Open(PanelId.Loading);
+                await Task.Delay(350);
+                _hud?.SetPhaseVisual(false);   // 备战组（底图/棋盘/备战席/背包/晶矿区）随姿态切换一起退场
+                _cameraDirector.Apply(CameraDirector.Pose.Battle);
+                await Task.Delay(250);
+                UiRoot.Panels.Close(PanelId.Loading);
+            }
+            finally
+            {
+                _transitioning = false;
+            }
             RunPreviewAndPlay();
+        }
+
+        /// <summary>开战失败回滚（2026-11-27）：此刻转场已把备战组藏了、相机也切到战斗姿态，
+        /// 任何一步失败都必须把玩家送回可交互的备战形态——否则就是「空战台、无按钮、点不动」的死局。</summary>
+        private void RollbackToPrep(string reason)
+        {
+            _busy = false;
+            _previewer = null;
+            Log($"开战失败：{reason}——已回滚到备战");
+            _boardCards?.Rebuild();
+            _hud?.SetPhaseVisual(true);
+            _cameraDirector?.Apply(CameraDirector.Pose.Prep);
         }
 
         private async void RunPreviewAndPlay()
@@ -240,10 +316,10 @@ namespace AutoChess.Presentation
             _previewer = new BattlePreviewer();
             if (!_previewer.Start(_session))
             {
-                _busy = false;
-                Log($"R{_session.Round} 开战被门禁拒（矿未捡完/策略未选完）");
+                RollbackToPrep("门禁拒绝（矿未捡完 / 策略未选完）");
                 return;
             }
+            _boardCards.Clear();   // 4U3：开战让位——场上按钮卡退场，战斗画面归 UnitActorView（BeginBattle 另建）
 
             // 撮合+解析（主线程、预演启动前——#23① 纪律的另一半：之后的预演期间不碰会话）
             Dictionary<int, ResolvedUnitVisual> visuals = BuildVisuals();
@@ -256,18 +332,27 @@ namespace AutoChess.Presentation
             }
             catch (Exception e)
             {
-                _busy = false;
-                Log($"预演异常: {e.Message}");
+                RollbackToPrep($"预演异常 {e.Message}");
                 return;
             }
 
             // 主线程续接（Unity 同步上下文）——预演期间主线程未触碰会话（#23① 纪律）
-            PlannedTimeline timeline = new BattlePlanner().Plan(result.Stream, BuildTimingTable(result, visuals));
-            Log($"预演完成：{result.TickCount} 步 · 流 {result.Stream.Count} 条 → 时间轴 {timeline.Count} 节点 · Makespan {timeline.Makespan:F1}s");
+            PlannedTimeline timeline;
+            ProjectileEffectPlan plan;
+            try
+            {
+                timeline = new BattlePlanner().Plan(result.Stream, BuildTimingTable(result, visuals));
+                Log($"预演完成：{result.TickCount} 步 · 流 {result.Stream.Count} 条 → 时间轴 {timeline.Count} 节点 · Makespan {timeline.Makespan:F1}s");
 
-            // 4D：把时间轴展开成弹道/特效演出计划（出弹/爆炸/短爆时刻预排，视图到点即播）
-            var plan = ProjectileEffectPlan.Build(timeline, visuals, _charIdByUnit, GameTables.Default.Skills);
-            Log($"演出计划：弹道/特效 {plan.Count} 条");
+                // 4D：把时间轴展开成弹道/特效演出计划（出弹/爆炸/短爆时刻预排，视图到点即播）
+                plan = ProjectileEffectPlan.Build(timeline, visuals, _charIdByUnit, GameTables.Default.Skills);
+                Log($"演出计划：弹道/特效 {plan.Count} 条");
+            }
+            catch (Exception e)
+            {
+                RollbackToPrep($"规划异常 {e.Message}");
+                return;
+            }
 
             if (timeline.Count == 0)
             {
@@ -297,6 +382,8 @@ namespace AutoChess.Presentation
 
         private void Update()
         {
+            _infoCard?.TickFollow();   // 4U3：场上棋子头顶信息卡每帧跟随（非备战期内部自隐藏）
+
             if (_gate == null) return;
             float t = _player.Time;
             var counts = new DrainCounts
@@ -338,7 +425,8 @@ namespace AutoChess.Presentation
 
         /// <summary>开闸后的结算步（4E：只由 OpenGate 调）。预演早已跑完整场（Combat.IsOver
         /// 恒真），此处即排空闸门回调：SettleBattle 归还战斗总线、结算入账、进备战/终局；
-        /// 随后释放预演产物（#23② 播完即释放——流与快照容量留给下一场）。</summary>
+        /// 随后释放预演产物（#23② 播完即释放——流与快照容量留给下一场）。
+        /// 4U3：结算完成即转场回备战顶视（用户拍板「从战斗期进入备战期有加载面板挡住视角转换」）。</summary>
         private void SettleAfterPlayback()
         {
             if (_session != null && _session.Phase == GamePhase.Battle && _session.Combat.IsOver)
@@ -350,9 +438,52 @@ namespace AutoChess.Presentation
                     : "结算被拒");
                 if (_session.RunOver) Log("对局终局——点「重开一局」换种子再来");
             }
+
+            // 4U3 修复（2026-11-26 用户反馈）：结算即进备战。旧流程相位停在 Settlement、直到玩家再点
+            // 「开战」才 StartPrep——备战期操作门禁（拖拽/买卖/穿戴）只认 Prep，表现为「回备战后
+            // 全部失效」。转场揭幕前进相位，玩家回备战看到的就是可交互的备战期；终局不推进。
+            if (_session != null && !_session.RunOver && _session.Phase == GamePhase.Settlement)
+            {
+                if (_session.StartPrep()) Log($"R{_session.Round} 备战开启（结算即进备战）");
+            }
+
             _previewer?.Release();   // 播完即释放（#23②）——流与快照容量留给下一场
             _previewer = null;
             _busy = false;
+
+            TransitionToPrep();   // 战→备转场（fire-and-forget：遮罩盖屏→切顶视→揭幕）
+        }
+
+        /// <summary>4U3 战→备转场（fire-and-forget）：遮罩盖稳后【清战斗演员 + 恢复场上按钮卡摆放 +
+        /// 恢复备战组显示（BKClip 底图等）】再切顶视揭幕——玩家回备战看到的正是
+        /// 「战斗未开始时的按钮棋子」（用户拍板 2026-11-21）。</summary>
+        private async void TransitionToPrep()
+        {
+            if (_transitioning || _cameraDirector == null)
+            {
+                // 降级：无转场直清直建（正常流程不可达）
+                ClearBattleStage();
+                _boardCards?.Rebuild();
+                _hud?.SetPhaseVisual(true);
+                _cameraDirector?.Apply(CameraDirector.Pose.Prep);
+                return;
+            }
+            _transitioning = true;
+            try
+            {
+                UiRoot.Panels.Open(PanelId.Loading);
+                await Task.Delay(350);
+                ClearBattleStage();          // 战斗演员退场（空 BeginBattle——秒胜链同款清台路径）
+                _boardCards?.Rebuild();      // 按钮卡恢复（结算期即见；进 Prep 事件不会重建——转场是唯一入口）
+                _hud?.SetPhaseVisual(true);  // 备战组归来（底图/棋盘/备战席/背包/晶矿区）
+                _cameraDirector.Apply(CameraDirector.Pose.Prep);
+                await Task.Delay(250);
+                UiRoot.Panels.Close(PanelId.Loading);
+            }
+            finally
+            {
+                _transitioning = false;
+            }
         }
 
         private PlannerTimingTable BuildTimingTable(BattlePreviewResult result, Dictionary<int, ResolvedUnitVisual> visuals)
@@ -420,30 +551,10 @@ namespace AutoChess.Presentation
 
         private void ConsumeGates()
         {
-            int guard = 0;
-            while (_session.OresOnGround.Count > 0)
-            {
-                if (++guard > 50) { Log("捡矿循环异常长，已防御性跳出"); break; }
-                if (!_session.PickOre(_session.OresOnGround[0].Id)) { Log("捡矿被拒，已跳出"); break; }
-            }
+            // 4U3：矿不再自动捡——晶矿区点击=PickOre（用户拍板 2026-11-21，场上有矿 StartBattle 门禁
+            // 继续把关：玩家不点完就开不了战，正确体验）。策略三选一弹层未做——自动选第一格兜底。
             if (_session.HasPolicyChoice)
                 _session.PickPolicy(0);   // 调试固定选第一格
-        }
-
-        private void FillBoard()
-        {
-            while (_session.PlayerBoard.Count < _session.Eco.Level && _session.Bench.Count > 0)
-            {
-                Unit u = _session.Bench[0];
-                bool ranged = GameTables.Default.Characters.Get(u.CharId).BaseStats.AttackRange > 1;
-                bool placed = false;
-                foreach (Pos cell in (ranged ? BackCells : FrontCells))
-                    if (_session.PlaceOnBoard(u.Id, cell)) { placed = true; break; }
-                if (!placed)
-                    foreach (Pos cell in (ranged ? FrontCells : BackCells))
-                        if (_session.PlaceOnBoard(u.Id, cell)) { placed = true; break; }
-                if (!placed) break;
-            }
         }
 
         // ─────────────────────── 调试面板 ───────────────────────

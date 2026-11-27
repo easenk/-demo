@@ -646,5 +646,68 @@ namespace AutoChess.Tests
             Assert.IsTrue(s.StartPrep());                       // EnterPrep 第 6 步三合一兜底重算
             Assert.AreEqual(108, u.EffectiveStats.AttackPower, "跨回合后装备修饰器由兜底重算重新挂上");
         }
+
+        // ── 4U3 背包内散件升级（eq_View 背包格直接开升级页的会话口）──
+
+        /// <summary>按实例号找背包下标（Inventory.Items 是 IReadOnlyList——手写线性查找）。</summary>
+        private static int IndexOfItem(GameSession s, int instanceId)
+        {
+            for (int i = 0; i < s.Inventory.Items.Count; i++)
+                if (s.Inventory.Items[i].InstanceId == instanceId) return i;
+            return -1;
+        }
+
+        [Test]
+        public void UpgradeInventoryEquipment_SucceedsAndStaysInBag()
+        {
+            var s = new GameSession(new EventBus(), 0u, Tables());
+            Assert.IsTrue(s.StartRun());
+            s.Eco.AddGold(50);
+            int id = s.AddEquipment(1);                         // 铁剑（散件，物理三分支 11/12/13）
+            int index = IndexOfItem(s, id);
+            Assert.GreaterOrEqual(index, 0, "背包应含新发件");
+
+            int expectCost = s.EffectiveInventoryUpgradeCost(index, 0);
+            Assert.GreaterOrEqual(expectCost, 0, "只读口应给出费用");
+            int goldBefore = s.Eco.Gold;
+
+            Assert.IsTrue(s.UpgradeInventoryEquipment(index, 0), "背包散件升级应成功");
+            Assert.AreEqual(goldBefore - expectCost, s.Eco.Gold, "实扣与只读口同源");
+            Assert.AreEqual(11, s.Inventory.Items[index].DefId, "大件留在背包原格（原地改写定义指向）");
+            Assert.AreEqual(id, s.Inventory.Items[index].InstanceId, "实例号不变");
+            Assert.AreEqual(1, s.Inventory.Items.Count, "背包件数不变（不增不减）");
+        }
+
+        [Test]
+        public void UpgradeInventoryEquipment_RejectsBigItemAndBadIndex()
+        {
+            var s = new GameSession(new EventBus(), 0u, Tables());
+            Assert.IsTrue(s.StartRun());
+            s.Eco.AddGold(100);
+            int id = s.AddEquipment(1);
+            int index = IndexOfItem(s, id);
+            Assert.IsTrue(s.UpgradeInventoryEquipment(index, 0), "先升成大件");
+
+            Assert.IsFalse(s.UpgradeInventoryEquipment(index, 0), "大件一次定型——背包内也不可再升");
+            Assert.IsFalse(s.UpgradeInventoryEquipment(index + 99, 0), "下标越界拒绝");
+            Assert.IsFalse(s.UpgradeInventoryEquipment(-1, 0), "负下标拒绝");
+            Assert.IsFalse(s.UpgradeInventoryEquipment(index, 99), "分支越界拒绝");
+        }
+
+        [Test]
+        public void UpgradeInventoryEquipment_RejectsWhenPoorOrNotPrep()
+        {
+            var s = new GameSession(new EventBus(), 0u, Tables());
+            Assert.IsTrue(s.StartRun());                        // 开局 3 金
+            int id = s.AddEquipment(1);
+            int index = IndexOfItem(s, id);
+
+            Assert.IsFalse(s.UpgradeInventoryEquipment(index, 0), "钱不够纯拒绝（物理大件费 7 > 3 金）");
+            Assert.AreEqual(1, s.Inventory.Items[index].DefId, "失败后散件不动");
+
+            s.Eco.AddGold(50);
+            Assert.IsTrue(s.StartBattle());                     // 空场秒胜链 → Settlement
+            Assert.IsFalse(s.UpgradeInventoryEquipment(index, 0), "非备战期拒绝");
+        }
     }
 }

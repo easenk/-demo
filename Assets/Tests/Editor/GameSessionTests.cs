@@ -10,7 +10,7 @@ namespace AutoChess.Tests
     /// 阶段2 批次5：GameSession 状态机 + EnterPrep 六步 + 备战期操作全链路 + 遭遇生成 + Settle 结算 + 评级 + 战斗种子。
     /// 分节契约（每条测试的断言消息自带语义）：
     ///  · 状态机：非法转移纯拒绝；拒绝时四不动（钱/池/名册/事件）；SettleBattle=#23 排空闸门回调的落点
-    ///  · EnterPrep：回合开始广播 / 敌方退场 / 幸存者拉回（切比雪夫最近+扫描序先到）/ 死者原位复活+被占让位 / 免费上架 / 羁绊自愈
+    ///  · EnterPrep：回合开始广播 / 敌方退场 / 战前摆位回放（幸存者与死者都回到开战前的备战格，2026-11-26 拍板）/ 免费上架 / 羁绊自愈
     ///  · 买卖：满席先于扣钱拒（D2-8=9）/ 退金 SellPrice / 份数折算 / 表外与未知 id 拒
     ///  · 上下场：板位=等级（#21⑤）/ 半场与占用拒 / 下场腾位
     ///  · 合成：凑 3 升星 / 格位继承 / 连锁 3 星 / 合成触发羁绊重算
@@ -392,7 +392,7 @@ namespace AutoChess.Tests
         }
 
         [Test]
-        public void EnterPrep_SurvivorReturnsToPlayerHalf()
+        public void EnterPrep_SurvivorRestoresPrepPlacement()
         {
             var bus = new EventBus();
             // 近战棋越境击杀：range 1 → 走到 (4,2)（敌方半场）才够得着 (5,2)
@@ -410,8 +410,8 @@ namespace AutoChess.Tests
             Assert.AreEqual(new Pos(4, 2), survivor.Pos, "战后越境在敌方半场（走到贴脸才击杀）");
 
             Assert.IsTrue(s.StartPrep());
-            Assert.AreEqual(new Pos(3, 1), survivor.Pos,
-                "拉回切比雪夫最近空格；(3,1)/(3,2) 并列距 1——列主序扫描先到 (3,1)，与索敌同一套确定性规则");
+            Assert.AreEqual(new Pos(3, 2), survivor.Pos,
+                "战前摆位回放（2026-11-26 拍板：战斗走位是战时位移，回备战回到玩家摆的格子）");
             Assert.Less(survivor.Pos.X, BoardData.PlayerHalfColumns, "回到玩家半场");
             Assert.IsTrue(survivor.IsOnBoard);
         }
@@ -457,10 +457,11 @@ namespace AutoChess.Tests
         }
 
         [Test]
-        public void EnterPrep_DeadDisplacedToNearestFreeCell()
+        public void EnterPrep_DeadAndSurvivorRestoreOwnPrepPlacement()
         {
             var bus = new EventBus();
-            // 恶狼 t15 杀 A(3,3)；B 沿行走到 (3,3)（A 的死格）再杀狼 → 复活时 A 原位被 B 占
+            // 恶狼 t15 杀 A(3,3)（A 未及移动）；B 沿行走到 (3,3)（A 的死格）再杀狼——
+            // 旧制「死者让位」的冲突场景，新制下记录格互异（A=(3,3)、B=(2,3)）各回各家、互不挤占
             var enemies = new EnemyTable(new[] { Round(1, Foe(50, 200, new Pos(5, 3), atkIv: 0.5f, range: 5, name: "恶狼")) });
             var chars = new CharacterTable(new[]
             {
@@ -483,12 +484,13 @@ namespace AutoChess.Tests
             Assert.IsTrue(s.SettleBattle(), "分晓后结算");
             Assert.IsTrue(s.Combat.PlayerWon);
             Assert.AreEqual(new Pos(3, 3), b.Pos, "B 走进了 A 的死格");
+            Assert.IsFalse(a.IsAlive, "A 战斗中阵亡");
 
             Assert.IsTrue(s.StartPrep());
-            Assert.IsTrue(a.IsAlive);
-            Assert.AreEqual(new Pos(3, 3), b.Pos, "幸存者已在自己半场不动");
-            Assert.AreEqual(new Pos(2, 2), a.Pos,
-                "死者原位被占 → 让位到切比雪夫最近空格（并列取列主序扫描先到 = (2,2)）");
+            Assert.IsTrue(a.IsAlive, "阵亡者复活");
+            Assert.AreEqual(new Pos(3, 3), a.Pos, "死者回到自己的战前摆位");
+            Assert.AreEqual(new Pos(2, 3), b.Pos,
+                "幸存者也回到自己的战前摆位（战斗走位格 (3,3) 被回放覆盖）——记录格互异、互不挤占");
         }
 
         [Test]
@@ -1363,6 +1365,41 @@ namespace AutoChess.Tests
             {
                 Char(1, 500, 100), Char(2, 500, 100), Char(3, 500, 100),
             });
+
+        [Test]
+        public void EffectiveUpgradeCost_MirrorsRealSpend_AndRefusesInvalid()
+        {
+            // 4U2 升级面板显示价：与实扣同一计算源（DiscountedUpgradeCost 私有真源共用）——
+            // 锁三件事：表价口径（物理 7/防御 5）、-1 拒绝哨兵矩阵、显示价与实扣价逐分一致（镜像）
+            var s = New(new EventBus(), EquipTables());
+            Assert.IsTrue(s.StartRun());
+            BuyAny(s);
+            int unitId = s.Bench[0].Id;
+            Assert.AreNotEqual(0, s.AddEquipment(1), "铁剑入包");
+            Assert.IsTrue(s.Equip(unitId, 0, s.Inventory.Items[0].InstanceId), "穿上铁剑（槽 0）");
+
+            // 表价：物理三分支全 7 金（饮血剑/处刑之刃/疾风连弩）
+            Assert.AreEqual(7, s.EffectiveUpgradeCost(unitId, 0, 0), "饮血剑 7 金");
+            Assert.AreEqual(7, s.EffectiveUpgradeCost(unitId, 0, 1), "处刑之刃 7 金");
+            Assert.AreEqual(7, s.EffectiveUpgradeCost(unitId, 0, 2), "疾风连弩 7 金");
+
+            // 拒绝哨兵矩阵
+            Assert.AreEqual(-1, s.EffectiveUpgradeCost(unitId, 1, 0), "空槽 -1");
+            Assert.AreEqual(-1, s.EffectiveUpgradeCost(unitId, 3, 0), "槽号越界 -1");
+            Assert.AreEqual(-1, s.EffectiveUpgradeCost(unitId, 0, 3), "分支号越界 -1");
+
+            // 镜像一致：显示价 = 实扣价（同一计算源，漂移即两处对不上）
+            s.Eco.AddGold(100);
+            int before = s.Eco.Gold;
+            Assert.IsTrue(s.UpgradeEquipment(unitId, 0, 0), "升饮血剑");
+            Assert.AreEqual(7, before - s.Eco.Gold, "实扣 7 = 显示价（镜像一致）");
+            Assert.AreEqual(-1, s.EffectiveUpgradeCost(unitId, 0, 0), "大件一次定型，不可再升 -1");
+
+            // 防御系 5 金（鳞甲 → 巨人腰带）
+            Assert.AreNotEqual(0, s.AddEquipment(3), "鳞甲入包");
+            Assert.IsTrue(s.Equip(unitId, 1, s.Inventory.Items[0].InstanceId), "穿上鳞甲（槽 1）");
+            Assert.AreEqual(5, s.EffectiveUpgradeCost(unitId, 1, 0), "防御系 5 金");
+        }
 
         [Test]
         public void Inventory_Capacity25_AddEquipmentAndUnequipRefuseAtFull()

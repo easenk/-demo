@@ -125,13 +125,14 @@ namespace AutoChess.Presentation
                 GTextField sy2 = (GTextField)card.GetChild("syTxt2");
                 if (sy2 != null) sy2.text = def.Synergies.Length > 1 ? UiCatalog.FactionName(def.Synergies[1]) : "";
 
-                GComponent star = (GComponent)card.GetChild("starLevel");
-                if (star != null)
-                {
-                    star.GetChild("n0").visible = true;    // 商店恒 1 星：只亮第一颗
-                    star.GetChild("n1").visible = false;
-                    star.GetChild("n2").visible = false;
-                }
+                // 4U2：棋子名（用户 2026-11-21 发布包加 name 文本位——显示名查 CharacterTable）
+                GTextField nameTxt = (GTextField)card.GetChild("name");
+                if (nameTxt != null) nameTxt.text = def.DisplayName;
+
+                // 星级（2026-11-21 用户更新：star 控制器在卡根 RoleChooseBtn 上——
+                // 页序 one/two/three = 1/2/3 星，dump 实证）。商店恒卖 1 星 → 翻 one 页。
+                Controller starCtrl = card.GetController("star");
+                if (starCtrl != null) starCtrl.selectedIndex = 0;   // one = 1 星
                 card.grayed = s.Eco.Gold < def.Cost;       // 买不起置灰；点击仍走会话纯拒绝
             }
         }

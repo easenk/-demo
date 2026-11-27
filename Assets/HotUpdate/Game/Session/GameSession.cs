@@ -94,7 +94,8 @@ namespace AutoChess.Game
         // SynergySystem 挂账时只取棋盘上的玩家单位（备战席不享受，2026-10-27 拍板）。
         private readonly List<Unit> _synergyInput = new List<Unit>();
 
-        private List<Unit> _lastBattleUnits;                       // 上一场参战者快照（EnterPrep 只复活/恢复他们）
+        private List<Unit> _lastBattleUnits;                       // 上一场参战者快照（EnterPrep 按摆位回放他们）
+        private readonly Dictionary<int, Pos> _lastBattlePrepPos = new Dictionary<int, Pos>();   // 上一场开战瞬间的备战摆位（EnterPrep 回放用——战斗走位是战时位移，不改玩家的布阵意图；2026-11-26 用户拍板）
         private CombatSystem _combat;                             // 每场一个（StartBattle 重建；Settlement 后仍可读，供战绩/断言）
 
         private int _eliteClears;                                  // 已通关精英关数（#21① 段位：0~2）
@@ -218,8 +219,12 @@ namespace AutoChess.Game
             //    （敌方摆位事件仍走会话总线——战前布置，与玩家侧摆位同构，不属战斗事件）
             SpawnEncounter();
 
-            // 3. 参战者快照：我方战场名单——EnterPrep 只拉回/复活/恢复他们
+            // 3. 参战者快照：我方战场名单 + 备战摆位——EnterPrep 按摆位回放并复活/恢复他们；
+            //    连同备战摆位一并记账（战前摆位回放的输入——见 EnterPrep 第 2 步）
             _lastBattleUnits = new List<Unit>(_playerBoard);
+            _lastBattlePrepPos.Clear();
+            for (int i = 0; i < _playerBoard.Count; i++)
+                _lastBattlePrepPos[_playerBoard[i].Id] = _playerBoard[i].Pos;
 
             // 4. 战斗种子：会话随机源开战瞬间抽 [1, int.MaxValue)（D2-6——战斗随机与会话随机分家）
             LastBattleSeed = (uint)_random.NextInt(1, int.MaxValue);
@@ -624,8 +629,7 @@ namespace AutoChess.Game
 
             // 7c-1 升级折扣（军械商全局 / 军械师·防按系别——散件 id 即系别 1/2/3，可叠加）：
             // 折到 0 = 免费升级（TrySpend 拒绝非正数，0 元走免扣分支）
-            int cost = target.UpgradeCost - _upgradeDiscountAll - _upgradeDiscountByKind[current.Id];
-            if (cost < 0) cost = 0;
+            int cost = DiscountedUpgradeCost(current, target);
             if (cost > 0 && !_eco.TrySpend(cost)) return false;   // 钱不够：纯拒绝（一分不扣）
 
             int oldDefId = item.DefId;
@@ -635,9 +639,82 @@ namespace AutoChess.Game
             return true;
         }
 
+        /// <summary>
+        /// 折扣后升级费用（4U2 升级面板显示用，只读口）：UpgradeEquipment 的同一计算源——
+        /// 军械商全局折扣 + 军械师·防系别折扣（散件 id 即系别），封 0 = 免费升级。
+        /// 抽出共用防止「显示价」与「实扣价」两处漂移。
+        /// </summary>
+        public int EffectiveUpgradeCost(int unitId, int slotIndex, int branchIndex)
+        {
+            if (Phase != GamePhase.Prep) return -1;
+            if (_tables.Equipment == null) return -1;
+            Unit u = FindPlayerUnit(unitId);
+            if (u == null) return -1;
+            if (slotIndex < 0 || slotIndex >= Unit.EquipmentSlotCount) return -1;
+            EquipmentInstance item = u.EquipmentSlotsInternal[slotIndex];
+            if (item == null) return -1;
+            EquipmentDef current = _tables.Equipment.Get(item.DefId);
+            if (current.Id == 0 || current.Kind != EquipmentKind.Component) return -1;
+            if (branchIndex < 0 || branchIndex >= current.UpgradeOptions.Length) return -1;
+            EquipmentDef target = _tables.Equipment.Get(current.UpgradeOptions[branchIndex]);
+            if (target.Id == 0) return -1;
+            return DiscountedUpgradeCost(current, target);
+        }
+
+        /// <summary>折扣计算私有真源（UpgradeEquipment / EffectiveUpgradeCost 共用）。</summary>
+        private int DiscountedUpgradeCost(EquipmentDef current, EquipmentDef target)
+        {
+            int cost = target.UpgradeCost - _upgradeDiscountAll - _upgradeDiscountByKind[current.Id];
+            return cost < 0 ? 0 : cost;
+        }
+
         /// <summary>背包快照事件（批次3）：装备件数 + 拆卸器数——UI 刷新背包用（事实先于刷新）。</summary>
         private void PublishInventoryChanged()
             => _bus.Publish(new InventoryChangedEvent(_inventory.EquipmentCount, UnsmithToolCount));
+
+        /// <summary>
+        /// 背包内散件原地升级（4U3 用户拍板 2026-11-21：eq_View 背包格可直接开升级页——升级后大件留在背包原格）。
+        /// 拒绝矩阵与 UpgradeEquipment 同构：非备战期 / 无装备表 / 下标越界 / 非散件（大件不可再升）/
+        /// 分支越界 / 钱不够（一分不扣）。折扣同一真源（军械商全局 + 军械师·防系别）。
+        /// 与棋子槽升级的差异：背包件无佩戴者——修饰器不受影响（散件/大件效果只在穿戴时挂），
+        /// 故不触发 RecalculateBoardEffects；事件用 unitId=0 区分来源（消费者按实例号刷新）。
+        /// </summary>
+        public bool UpgradeInventoryEquipment(int itemIndex, int branchIndex)
+        {
+            if (Phase != GamePhase.Prep) return false;
+            if (_tables.Equipment == null) return false;
+            if (itemIndex < 0 || itemIndex >= _inventory.Items.Count) return false;
+            EquipmentInstance item = _inventory.Items[itemIndex];
+            EquipmentDef current = _tables.Equipment.Get(item.DefId);
+            if (current.Id == 0 || current.Kind != EquipmentKind.Component) return false;   // 已定型（大件）
+            if (branchIndex < 0 || branchIndex >= current.UpgradeOptions.Length) return false;
+            EquipmentDef target = _tables.Equipment.Get(current.UpgradeOptions[branchIndex]);
+            if (target.Id == 0) return false;
+
+            int cost = DiscountedUpgradeCost(current, target);
+            if (cost > 0 && !_eco.TrySpend(cost)) return false;
+
+            int oldDefId = item.DefId;
+            item.DefId = target.Id;                           // 原地升级：只改定义指向（背包原格不变）
+            _bus.Publish(new EquipmentUpgradedEvent(0, item.InstanceId, oldDefId, target.Id, -1, cost));
+            PublishInventoryChanged();
+            return true;
+        }
+
+        /// <summary>背包件折扣后升级费用（4U3 升级页背包模式显示用，只读口）——与实扣同一计算源。</summary>
+        public int EffectiveInventoryUpgradeCost(int itemIndex, int branchIndex)
+        {
+            if (Phase != GamePhase.Prep) return -1;
+            if (_tables.Equipment == null) return -1;
+            if (itemIndex < 0 || itemIndex >= _inventory.Items.Count) return -1;
+            EquipmentInstance item = _inventory.Items[itemIndex];
+            EquipmentDef current = _tables.Equipment.Get(item.DefId);
+            if (current.Id == 0 || current.Kind != EquipmentKind.Component) return -1;
+            if (branchIndex < 0 || branchIndex >= current.UpgradeOptions.Length) return -1;
+            EquipmentDef target = _tables.Equipment.Get(current.UpgradeOptions[branchIndex]);
+            if (target.Id == 0) return -1;
+            return DiscountedUpgradeCost(current, target);
+        }
 
         // ─────────────────────── EnterPrep 六步（9.3；StartRun/StartPrep 共用） ───────────────────────
 
@@ -658,20 +735,30 @@ namespace AutoChess.Game
 
             if (_lastBattleUnits != null)
             {
-                // 2. 幸存者拉回己方半场（战斗走位可越境；切比雪夫最近空格、并列取扫描序先到——与索敌同套规则）
-                foreach (Unit u in _lastBattleUnits)
+                // 2+3. 战前摆位回放 + 满血归位（2026-11-26 用户拍板：备战布阵跨场保留——战斗走位是
+                //      战时位移，回备战必须回到玩家开战前摆的格子；旧「幸存者拉回半场/死者原位复活」退役）。
+                //      做法 = 全数下板再逐一回放：直接按记录格挪会被「互换成环」卡死（A 的记录格是 B 的
+                //      现位、B 的记录格是 A 的现位时谁也动不了），先清后放无环必成；记录格来自备战摆位，
+                //      天然互异且全在玩家半场（PlaceOnBoard/MoveOnBoard 门禁保证）。回放失败（理论不可达，
+                //      防御保留）让位最近己方空格。死者（含 DoT 致死滞留原格的尸体）随回放一并复活归位，
+                //      RestoreFullHp 含清蓝——蓝不跨战斗。
+                for (int i = 0; i < _lastBattleUnits.Count; i++)
                 {
-                    if (!u.IsAlive || !u.IsOnBoard) continue;
-                    if (_board.IsPlayerHalf(u.Pos)) continue;
-                    Pos home = NearestFreePlayerCell(u.Pos);
-                    if (home.X >= 0) _board.TryMove(u, home, mustStayInOwnHalf: false);
+                    Unit u = _lastBattleUnits[i];
+                    if (u.IsOnBoard) _board.Remove(u);
                 }
-
-                // 3. 上一场参战者满血归位（RestoreFullHp 含清蓝——蓝不跨战斗）；
-                //    死者优先原位复活（被占让位）——复活放回棋盘，玩家上下场自由随后自理
-                foreach (Unit u in _lastBattleUnits)
+                for (int i = 0; i < _lastBattleUnits.Count; i++)
                 {
-                    if (!u.IsAlive && !TryReviveOnPrep(u)) continue;   // 半场满复活失败=理论不可达，跳过防御
+                    Unit u = _lastBattleUnits[i];
+                    Pos home = _lastBattlePrepPos.TryGetValue(u.Id, out Pos recorded) && _board.IsPlayerHalf(recorded)
+                        ? recorded
+                        : NearestFreePlayerCell(u.Pos);   // 无记录（理论不可达）：沿用就近找格兜底
+                    if (home.X < 0) continue;             // 半场全满：理论不可达（上场数恒 < 24 格），跳过防御
+                    if (!_board.TryPlace(u, home))
+                    {
+                        Pos alt = NearestFreePlayerCell(home);
+                        if (alt.X < 0 || !_board.TryPlace(u, alt)) continue;
+                    }
                     u.RestoreFullHp();
                 }
             }
@@ -689,15 +776,6 @@ namespace AutoChess.Game
 
             // 6. 羁绊+策略修饰器兜底自愈重算（清战斗内动态修饰器；复活归位后阵容应与冻结时一致，不一致 = 有遗漏路径）
             RecalculateBoardEffects();
-        }
-
-        /// <summary>死者复活：优先原位（玩家半场内才合法）；被占或死于敌方半场 → 让位到最近己方空格。</summary>
-        private bool TryReviveOnPrep(Unit u)
-        {
-            if (_board.IsPlayerHalf(u.Pos) && _board.GetOccupant(u.Pos) == null)
-                return _board.TryPlace(u, u.Pos);
-            Pos to = NearestFreePlayerCell(u.Pos);
-            return to.X >= 0 && _board.TryPlace(u, to);
         }
 
         /// <summary>玩家半场内找"离 from 切比雪夫最近"的空格；列主序扫描（X 0→3、每列 Y 0→5）+ 严格小于才替换 → 并列取扫描序先到。</summary>
