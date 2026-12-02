@@ -19,8 +19,8 @@ namespace AutoChess.Presentation
     ///    roleBox 装载 Item_MainRole 组件（卡含立绘/名字），【拖曳 = 更新装载器 url】；
     ///  · 卖出区 trashLeftBox/trashRightBox（包内默认可见——本类覆写为初始隐藏；拖住棋子时浮现，
     ///    拖入即 Sell；判定口 IsPointerOverTrash / 显隐口 SetTrashVisible 供 BoardCardView 用）；
-    ///  · 晶矿区 orebox：战斗掉落的矿在此显示（占位色块三档色——矿 3D 素材待用户给），
-    ///    点击 = PickOre 捡矿；
+    ///  · 晶矿区 orebox：战斗掉落的矿在此显示（4U3 收官：OreBoxView 把三档光球 3D 预制体经
+    ///    GoWrapper 包进 FGUI 显示树 + 逐颗全透明点击热区——Unity 侧代码管理，点击 = PickOre 捡矿）；
     ///  · 备战底图 BKClip 全屏（用户拍板：备战期看不到 3D 战台）——战斗期由 BattleRoot 调
     ///    SetPhaseVisual(false) 隐藏备战组（BKClip/board/preBench/eqView/orebox/trashBox/
     ///    beginBtn/expBtn/shopBtn/n31），常驻组=回合节点/羁绊/血量/n29。
@@ -40,10 +40,7 @@ namespace AutoChess.Presentation
         private static readonly Color SynergyColorTier1 = new Color(0.80f, 0.80f, 0.86f);
         private static readonly Color SynergyColorTier2 = new Color(1f, 0.84f, 0f);
 
-        // 晶矿占位三档色（T1 灰 / T2 蓝 / T3 金——矿 3D 素材到位后替换）
-        private static readonly Color OreTier1 = new Color(0.55f, 0.55f, 0.60f);
-        private static readonly Color OreTier2 = new Color(0.30f, 0.55f, 0.95f);
-        private static readonly Color OreTier3 = new Color(1f, 0.80f, 0.20f);
+        // 晶矿三档显示色已退役（4U3 收官：色块占位换 OreBoxView 的 3D 光球）
 
         private readonly PanelManager _panels;
         private readonly Func<GameSession> _session;
@@ -78,14 +75,15 @@ namespace AutoChess.Presentation
         private GComponent _trashLeft;
         private GComponent _trashRight;
         private GComponent _orebox;
-        private readonly List<GObject> _oreNodes = new List<GObject>(4);   // 晶矿占位元件（RefreshOres 清了重摆）
+        private readonly OreBoxView _oreArea;   // 4U3 收官：晶矿区 3D 光球 + 透明热区（Unity 侧管理）
 
         // 拖拽瞬时状态（单指针单拖拽；松手即清）
         private Vector2 _dragOrigin;
         private int _dragIndex = -1;
 
         public PrepHudPanel(UiEventBridge bridge, PanelManager panels, Func<GameSession> session,
-            Action beginBattle, Action<int, int> openEquipPanel, Action<int> openInventoryEquip)
+            Action beginBattle, Action<int, int> openEquipPanel, Action<int> openInventoryEquip,
+            OreBoxView oreArea)
             : base(PanelId.MainHud, bridge)
         {
             _panels = panels ?? throw new ArgumentNullException(nameof(panels));
@@ -93,6 +91,7 @@ namespace AutoChess.Presentation
             _beginBattle = beginBattle ?? throw new ArgumentNullException(nameof(beginBattle));
             _openEquipPanel = openEquipPanel ?? throw new ArgumentNullException(nameof(openEquipPanel));
             _openInventoryEquip = openInventoryEquip ?? throw new ArgumentNullException(nameof(openInventoryEquip));
+            _oreArea = oreArea ?? throw new ArgumentNullException(nameof(oreArea));
         }
 
         protected override string PackageName => UiCatalog.PackageName;
@@ -115,6 +114,7 @@ namespace AutoChess.Presentation
             ApplyFullscreenBackdrop();   // 底图先铺满再刷内容（4U3 修复：右侧露 3D 战台）
             BindEvents();
             HookInteractions();
+            _oreArea.Attach(_orebox);   // 晶矿区挂容器（内部即按会话现势刷一轮——含冒出动画）
             RefreshAll();   // 初值：面板晚于 NewRun 打开——已发生过的事件靠拉会话现势补
         }
 
@@ -129,7 +129,7 @@ namespace AutoChess.Presentation
             _eqSlots = null; _eqLoaders = null;
             _trashLeft = null; _trashRight = null; _orebox = null; _boardRef = null;
             _preBench = null; _unsmithBtn = null;
-            _oreNodes.Clear();
+            _oreArea.Detach();   // 晶矿区条目清光（3D 物体与克隆材质一并销毁）
         }
 
         // ─────────────────────── 子件抓取（名字 = FGUI 包内实名） ───────────────────────
@@ -216,6 +216,7 @@ namespace AutoChess.Presentation
             Bind<InventoryChangedEvent>(e => RefreshInventory());
             Bind<RoundStartedEvent>(e => RefreshAll());
             Bind<PolicyPickedEvent>(e => RefreshEconomy());
+            Bind<PolicyOfferedEvent>(e => _panels.Open(PanelId.PolicyChoose));   // 4U3 收官：策略三选一弹层（弹层拉会话现势填三按钮）
             Bind<UnitAcquiredEvent>(e => RefreshBench());
             Bind<UnitSoldEvent>(e => RefreshBench());
             Bind<UnitMergedEvent>(e => RefreshBench());
@@ -619,45 +620,11 @@ namespace AutoChess.Presentation
             }
         }
 
-        /// <summary>晶矿区刷新：OresOnGround 现势 → 占位色块（三档色）横排；点击=PickOre。
-        /// 矿 3D 素材（"冒出"动画）待用户给——本批占位先行（数据链+点击链全通）。</summary>
+        /// <summary>晶矿区刷新（4U3 收官）：委托 OreBoxView——OresOnGround 现势 → 3D 光球
+        /// （GoWrapper 入 FGUI 显示树）+ 逐颗透明热区；清了重摆，含冒出动画。点击链=热区 onClick → PickOre。</summary>
         private void RefreshOres()
         {
-            for (int i = 0; i < _oreNodes.Count; i++) _oreNodes[i].Dispose();
-            _oreNodes.Clear();
-
-            GameSession s = _session();
-            if (s == null || _orebox == null) return;
-
-            int n = 0;
-            foreach (OreDrop ore in s.OresOnGround)
-            {
-                var block = new GComponent();
-                block.SetSize(100f, 80f);
-                _orebox.AddChild(block);
-                block.SetXY(12f + (n % 4) * 115f, 20f + (n / 4) * 95f);
-
-                Color c = ore.Tier <= 1 ? OreTier1 : ore.Tier == 2 ? OreTier2 : OreTier3;
-                var bg = new GGraph();
-                bg.SetSize(100f, 80f);
-                bg.DrawRect(100f, 80f, 2, c, new Color(0.1f, 0.1f, 0.12f, 0.9f));
-                block.AddChild(bg);
-
-                var label = new GTextField();
-                label.SetSize(100f, 30f);
-                label.SetXY(0f, 25f);
-                TextFormat fmt = label.textFormat;
-                fmt.size = 22;
-                fmt.color = Color.white;
-                label.textFormat = fmt;
-                label.text = "矿 T" + ore.Tier;
-                block.AddChild(label);
-
-                int oreId = ore.Id;
-                block.onClick.Add(() => _session()?.PickOre(oreId));
-                _oreNodes.Add(block);
-                n++;
-            }
+            _oreArea.Refresh();
         }
 
         /// <summary>第一空槽（穿戴目标槽）；无空槽 = -1。</summary>

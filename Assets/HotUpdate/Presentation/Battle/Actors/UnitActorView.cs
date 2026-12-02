@@ -8,7 +8,7 @@ namespace AutoChess.Presentation
     /// 战斗视图管理器（批次4C 建骨架、批次4D 接弹道与技能视觉）：TimelinePlayer.NodeDispatched 的
     /// 序列帧解读器——4B2 调试立方体的真形态替换（DebugBattleView 退役，Player/TimelineCursor
     /// 零改动承诺兑现）。职责：单位演员池化建立与驱动 / 数值事件排水直设（血蓝条即时兑现）/
-    /// 世界空间飘字（TextMesh，order 200）/ 晶矿临时黄钻（4U3 换真视觉）/ 逐 actor 按 playhead
+    /// 世界空间飘字（TextMesh，order 200）/ 晶矿三档光球（4U3 收官换真视觉，缺模板回退小黄钻）/ 逐 actor 按 playhead
     /// 参数化姿势 /【4D】弹体飞行插值与技能特效播发——演出时刻来自 ProjectileEffectPlan
     /// 预排（出弹/爆炸/短爆到点即播），受击者的震荡波与通用命中反馈走节点派发时路由
     /// （施法块受害者由「出手后未终结」账本配对）。特效粒子按速率旋钮驱驰（simulationSpeed
@@ -35,6 +35,7 @@ namespace AutoChess.Presentation
         private readonly Dictionary<int, PendingSkillVisual> _pendingSkill = new Dictionary<int, PendingSkillVisual>(4); // 施法块受害者路由
         private readonly Dictionary<string, GameObject> _effectTemplates = new Dictionary<string, GameObject>(32);     // 路径 → 预制体模板
         private readonly Dictionary<string, PrefabPool> _pools = new Dictionary<string, PrefabPool>(32);                // 路径 → 实例池
+        private GameObject[] _oreTemplates;   // 4U3 收官：三档晶矿光球（下标 0=T1；缺档=OreDrop 回退小黄钻占位）
         private readonly List<ActiveProjectile> _projectiles = new List<ActiveProjectile>(16);                         // 在途弹（4E 排空闸门的数据口）
         private readonly List<ActiveEffect> _effects = new List<ActiveEffect>(24);
         private float _lastRate = 1f;
@@ -113,6 +114,13 @@ namespace AutoChess.Presentation
                 _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (_rigPool == null) _rigPool = new GameObjectPool("UnitRigs");
             if (_textPool == null) _textPool = new GameObjectPool("FloatTexts");
+        }
+
+        /// <summary>三档晶矿光球模板注入（BattleRoot 预载后调；长度 3、下标 0=T1）。
+        /// 缺档=OreDrop 节点回退小黄钻占位（数据链不缺，视觉降级）。</summary>
+        public void SetOreTemplates(GameObject[] templates)
+        {
+            _oreTemplates = templates;
         }
 
         private void OnDestroy()
@@ -259,14 +267,32 @@ namespace AutoChess.Presentation
 
                 case PlannedNodeKind.OreDrop:
                 {
-                    // 掉矿随击杀包裹闪现在死亡格：小黄钻（三档=三档大小）——4U3 换真视觉
-                    GameObject ore = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    ore.name = $"Ore_{n.UnitId}_T{n.V0}";
-                    float size = n.V0 >= 3 ? 0.55f : n.V0 == 2 ? 0.42f : 0.3f;
-                    ore.transform.localScale = new Vector3(size, size, size);
-                    ore.transform.rotation = Quaternion.Euler(45f, 0f, 45f);
-                    ore.transform.position = CellWorld(n.CellX, n.CellY) + new Vector3(0f, 0.35f + size * 0.3f, 0f);
-                    ore.GetComponent<MeshRenderer>().material.color = new Color(1f, 0.85f, 0.25f, 1f);
+                    // 掉矿随击杀包裹闪现在死亡格：三档光球（4U3 收官换真视觉——直径按预制体实际尺寸读
+                    // bounds，用户改档位根缩放自动跟随；悬空量=半径+0.08 让球贴格面浮一点）。
+                    // 模板缺失=回退小黄钻占位（BattleRoot 已打缺失日志）。
+                    int tier = n.V0;
+                    GameObject template = _oreTemplates != null && tier >= 1 && tier <= _oreTemplates.Length
+                        ? _oreTemplates[tier - 1] : null;
+                    GameObject ore;
+                    if (template != null)
+                    {
+                        ore = Instantiate(template);
+                        ore.name = $"Ore_{n.UnitId}_T{tier}";
+                        MeshRenderer shell = ore.GetComponentInChildren<MeshRenderer>();
+                        float diameter = shell != null ? shell.bounds.size.x : 0.8f;
+                        ore.transform.rotation = Quaternion.identity;
+                        ore.transform.position = CellWorld(n.CellX, n.CellY) + new Vector3(0f, diameter * 0.5f + 0.08f, 0f);
+                    }
+                    else
+                    {
+                        ore = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        ore.name = $"Ore_{n.UnitId}_T{tier}";
+                        float size = tier >= 3 ? 0.55f : tier == 2 ? 0.42f : 0.3f;
+                        ore.transform.localScale = new Vector3(size, size, size);
+                        ore.transform.rotation = Quaternion.Euler(45f, 0f, 45f);
+                        ore.transform.position = CellWorld(n.CellX, n.CellY) + new Vector3(0f, 0.35f + size * 0.3f, 0f);
+                        ore.GetComponent<MeshRenderer>().material.color = new Color(1f, 0.85f, 0.25f, 1f);
+                    }
                     _ores.Add(ore);
                     break;
                 }

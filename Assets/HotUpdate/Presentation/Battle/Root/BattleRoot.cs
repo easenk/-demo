@@ -62,6 +62,9 @@ namespace AutoChess.Presentation
         private readonly Dictionary<string, GameObject> _effectPrefabs = new Dictionary<string, GameObject>(32);
         private Dictionary<int, int> _charIdByUnit = new Dictionary<int, int>(24);
 
+        // ── 三档晶矿光球（4U3 收官，2026-11-29）：战斗内掉落显示 + 备战晶矿区 GoWrapper 共用同一批模板 ──
+        private readonly GameObject[] _oreOrbPrefabs = new GameObject[3];   // 下标 0=T1 白 / 1=T2 蓝 / 2=T3 金
+
         // ── 调试观察口（验收脚本只读） ──
         public bool DebugBusy => _busy;
         public int DebugRound => _session != null ? _session.Round : 0;
@@ -84,8 +87,9 @@ namespace AutoChess.Presentation
 
             _player.Finished += OnPlaybackFinished;
 
-            LoadVisualAssets();          // 30 个烘焙 SO + 立牌材质 + 4D 弹体/特效预制体（缺失=烘焙/搬移没跑，日志点名）
+            LoadVisualAssets();          // 30 个烘焙 SO + 立牌材质 + 4D 弹体/特效预制体 + 4U3 三档矿光球（缺失=烘焙/搬移没跑，日志点名）
             _view.Bind(_player, _billboardMat, _effectPrefabs);
+            _view.SetOreTemplates(_oreOrbPrefabs);   // 4U3 收官：战斗内掉落矿换真视觉（缺档=视图回退小黄钻占位）
 
             // 4U0：FGUI 底座防御性初始化（正常链路 HotUpdateEntry 已 Init；直开 Main 的开发流程也兜住）
             UiRoot.Init();
@@ -112,10 +116,12 @@ namespace AutoChess.Presentation
             // 场景射线交互状态机退役）——棋盘=PrepPanel 的 board 容器 48 格 loader 制（拖曳=更新装载器 url）。
             // 装配序：HUD 建并【先 Open】（视图建立=GrabChildren 跑完，board 容器才可取）→ 信息卡 →
             // 按钮卡（board 注入）→ 双向后注入（HUD↔按钮卡 的判定口互注）。
+            var oreArea = new OreBoxView(() => _session, _oreOrbPrefabs);   // 4U3 收官：晶矿区 3D 光球（GoWrapper 入 FGUI）
             var hud = new PrepHudPanel(UiRoot.Events, UiRoot.Panels, () => _session, PlayNext,
-                openEquipPanel, itemIndex => _equipPanel.ShowForInventory(itemIndex));
+                openEquipPanel, itemIndex => _equipPanel.ShowForInventory(itemIndex), oreArea);
             UiRoot.Panels.Register(hud);
             UiRoot.Panels.Register(new ShopPanel(UiRoot.Events, UiRoot.Panels, () => _session));
+            UiRoot.Panels.Register(new PolicyChoosePanel(UiRoot.Events, UiRoot.Panels, () => _session));   // 4U3 收官：策略三选一弹层（HUD 收 PolicyOffered 开它）
             UiRoot.Panels.Register(new LoadingPanel(UiRoot.Events));   // 4U3：转场加载面板（GamePrepSwtichPanel）
             UiRoot.Panels.Open(PanelId.MainHud);   // 先开——HUD 视图建立（board/trash/orebox 子件抓取完成）
 
@@ -154,6 +160,15 @@ namespace AutoChess.Presentation
                 var prefab = AssetService.LoadAsset(path.Substring(0, path.Length - ".prefab".Length)) as GameObject;
                 if (prefab == null) Log($"特效预制体缺失：{path}");
                 else _effectPrefabs[path] = prefab;
+            }
+
+            // 4U3 收官（2026-11-29）：三档晶矿光球（T1 白 / T2 蓝 / T3 金——尺寸档位=预制体根缩放，用户已调）
+            string[] oreNames = { "OreOrb_T1_White", "OreOrb_T2_Blue", "OreOrb_T3_Gold" };
+            for (int i = 0; i < oreNames.Length; i++)
+            {
+                var prefab = AssetService.LoadAsset("Assets/Res/Art/Ore/" + oreNames[i]) as GameObject;
+                if (prefab == null) Log($"矿预制体缺失：Assets/Res/Art/Ore/{oreNames[i]}");
+                _oreOrbPrefabs[i] = prefab;
             }
         }
 
@@ -251,8 +266,6 @@ namespace AutoChess.Presentation
             }
             if (_session.Phase != GamePhase.Prep) { Log($"当前 {_session.Phase} 不可开战"); return; }
 
-            ConsumeGates();
-
             // 门禁前置（2026-11-27 修复「后期进战斗空场卡死」）：矿没捡完 / 策略没选完时 StartBattle 会纯拒绝，
             // 而转场早已把备战组藏了、开战按钮也一起藏了——玩家被丢在空战台上再也点不回来。
             // 所以把门禁判断挪到转场【之前】：拒绝就地打日志，备战界面原样保留。
@@ -263,7 +276,7 @@ namespace AutoChess.Presentation
             }
             if (_session.HasPolicyChoice)
             {
-                Log("开战被拒：还有待选策略没选");
+                Log("开战被拒：还有待选策略没选——策略面板三选一里点一条");
                 return;
             }
 
@@ -300,6 +313,7 @@ namespace AutoChess.Presentation
 
         /// <summary>开战失败回滚（2026-11-27）：此刻转场已把备战组藏了、相机也切到战斗姿态，
         /// 任何一步失败都必须把玩家送回可交互的备战形态——否则就是「空战台、无按钮、点不动」的死局。</summary>
+
         private void RollbackToPrep(string reason)
         {
             _busy = false;
@@ -545,16 +559,6 @@ namespace AutoChess.Presentation
                 prevTick[it.IdA] = it.Tick;
             }
             return minGap;
-        }
-
-        // ─────────────────────── 备战收尾（预演基准同款） ───────────────────────
-
-        private void ConsumeGates()
-        {
-            // 4U3：矿不再自动捡——晶矿区点击=PickOre（用户拍板 2026-11-21，场上有矿 StartBattle 门禁
-            // 继续把关：玩家不点完就开不了战，正确体验）。策略三选一弹层未做——自动选第一格兜底。
-            if (_session.HasPolicyChoice)
-                _session.PickPolicy(0);   // 调试固定选第一格
         }
 
         // ─────────────────────── 调试面板 ───────────────────────

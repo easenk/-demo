@@ -966,7 +966,8 @@ namespace AutoChess.Game
 
         /// <summary>
         /// 捡矿（7.2）：拒绝矩阵 = 非备战期 / 未知掉落物 id，纯拒绝（四不动）。
-        /// 通过后挡位查池 → 会话随机源抽 1 条 → 立即发放 → 广播 OreOpenedEvent → 移出列表。
+        /// 通过后挡位查池 → 会话随机源抽 1 条 → 立即发放 → 移出列表 → 广播 OreOpenedEvent
+        /// （终值事件：广播时列表已不含该矿——订阅者拉现势刷 UI 才能看到矿消失）。
         /// 发放路径（P3-8 四类，批次6 起背包消费者接线）：
         /// 金币 → Eco.AddGold；经验 → Eco.AddXp；装备散件 → AddEquipment 入背包（#12⑧ 只给散件）；
         /// 拆卸器 → AddUnsmithTools 入背包（Amount = 数量）。装备类入包失败（无装备表/表外 id）= 纯拒绝——
@@ -1000,9 +1001,13 @@ namespace AutoChess.Game
                 case OreRewardType.UnsmithTool: AddUnsmithTools(def.Amount); break;   // 表校验 Amount>0，必成功
             }
 
+            // 先移出列表、后广播——OreOpenedEvent 是【终值事件】：订阅者收到即拉会话现势
+            // （OresOnGround）刷 UI，必须看到"矿已消失"的名单。顺序反了的话 UI 按旧名单重建，
+            // 捡掉的那颗会一直留在画面上、直到下一次刷新才消失（4U3 真台实抓；
+            // 与 BenchChangedEvent 同款名册终值口径——事件发布前先把状态改完）。
+            _oresOnGround.RemoveAt(index);   // 唯一出口（7.2 留存纪律）
             _bus.Publish(new OreOpenedEvent(drop.Id, drop.Tier, drop.Cell,
                 def.Id, def.Type, def.Amount, def.EquipmentId));
-            _oresOnGround.RemoveAt(index);   // 唯一出口（7.2 留存纪律）
             return true;
         }
 
