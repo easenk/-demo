@@ -29,10 +29,18 @@ namespace AutoChess.Presentation
             Events = new UiEventBridge();
             GRoot.inst.SetContentScaleFactor(DesignWidth, DesignHeight,
                 UIContentScaler.ScreenMatchMode.MatchWidthOrHeight);
+
+            // 横屏游戏：设计分辨率永远按 1920x1080 解释，不允许在方向变化时交换成 1080x1920。
+            // MatchWidthOrHeight 取宽/高两种缩放比例的较小值，保证整个设计区都留在屏幕内（不裁掉边缘按钮）。
+            UIContentScaler scaler = Stage.inst.gameObject.GetComponent<UIContentScaler>();
+            scaler.ignoreOrientation = true;
+            scaler.ApplyChange();
+            GRoot.inst.ApplyContentScaleFactor();
+
             Initialized = true;
             RefreshCameraStack();   // URP 叠加初次挂接（Bootstrap 期可能无主相机——场景激活时 SceneFlowDriver 会再刷）
-            Debug.Log($"[UiRoot] FGUI 底座就绪：设计分辨率 {DesignWidth}x{DesignHeight}"
-                      + "（FGUI 编辑器发布设置须一致；中文字体方案 4U1 定）");
+            Debug.Log($"[UiRoot] FGUI 底座就绪：横屏设计分辨率 {DesignWidth}x{DesignHeight}"
+                      + " · ScaleWithScreenSize · MatchWidthOrHeight · ignoreOrientation=true");
         }
 
         /// <summary>URP 相机叠加刷新：StageCamera 以 Overlay 形态挂进当前主相机的渲染栈。

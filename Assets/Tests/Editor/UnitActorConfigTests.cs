@@ -209,9 +209,10 @@ namespace AutoChess.Tests
             Assert.IsTrue(s.StartRun());
             Assert.AreEqual(GamePhase.Prep, s.Phase, "R1 备战就绪");
             Assert.IsTrue(s.Buy(0), "开局 3 金买得起 1 费");
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)), "门禁：棋盘必须有棋子（2026-12-03）");
             Assert.AreEqual(0, s.EnemyRoster.Count, "开战前名册为空");
 
-            Assert.IsTrue(s.StartBattle(), "R1 开战（无矿无策略，门禁放行）");
+            Assert.IsTrue(s.StartBattle(), "R1 开战（棋盘有棋子、无矿无策略，门禁放行）");
             Encounter encounter = GameTables.Default.Enemies.Get(1);
             Assert.AreEqual(encounter.Spawns.Length, s.EnemyRoster.Count,
                 "开战后名册数量 = 编成表数量（顺序契约的前提）");

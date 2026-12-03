@@ -36,6 +36,14 @@ namespace AutoChess.Presentation
         private readonly Dictionary<string, GameObject> _effectTemplates = new Dictionary<string, GameObject>(32);     // 路径 → 预制体模板
         private readonly Dictionary<string, PrefabPool> _pools = new Dictionary<string, PrefabPool>(32);                // 路径 → 实例池
         private GameObject[] _oreTemplates;   // 4U3 收官：三档晶矿光球（下标 0=T1；缺档=OreDrop 回退小黄钻占位）
+
+        // ── 晶矿演出（4U4 用户拍板）：掉落特效 → 播完才现身 → 待机特效随矿体循环 ──
+        private const float OreDropEffectScale = 0.85f;   // 掉落特效整体缩放（素材世界尺度 → 战台观感）
+        private const float OreIdleEffectScale = 0.80f;   // 待机特效缩放（常驻，别抢矿体风头）
+        private const float OreScatterRadius = 0.34f;     // 同格多矿散开半径（格距 2 的 1/6）
+        private readonly List<PendingOre> _pendingOres = new List<PendingOre>(4);
+        private readonly List<ActiveEffect> _oreIdles = new List<ActiveEffect>(8);   // 待机特效（循环、不进排空闸门计数）
+        private readonly Dictionary<long, int> _oreCountByCell = new Dictionary<long, int>(8);
         private readonly List<ActiveProjectile> _projectiles = new List<ActiveProjectile>(16);                         // 在途弹（4E 排空闸门的数据口）
         private readonly List<ActiveEffect> _effects = new List<ActiveEffect>(24);
         private float _lastRate = 1f;
@@ -194,6 +202,12 @@ namespace AutoChess.Presentation
             for (int i = 0; i < _effects.Count; i++)
                 ReleaseToPool(_effects[i].Path, _effects[i].Go);
             _effects.Clear();
+            // 4U4：晶矿待机特效还池 + 待处理现身表/同格计数清零（矿体本体随 _ores 销毁）
+            for (int i = 0; i < _oreIdles.Count; i++)
+                ReleaseToPool(_oreIdles[i].Path, _oreIdles[i].Go);
+            _oreIdles.Clear();
+            _pendingOres.Clear();
+            _oreCountByCell.Clear();
             _pendingSkill.Clear();
             _planCursor = 0;
             DeadCount = 0;
@@ -267,33 +281,20 @@ namespace AutoChess.Presentation
 
                 case PlannedNodeKind.OreDrop:
                 {
-                    // 掉矿随击杀包裹闪现在死亡格：三档光球（4U3 收官换真视觉——直径按预制体实际尺寸读
-                    // bounds，用户改档位根缩放自动跟随；悬空量=半径+0.08 让球贴格面浮一点）。
-                    // 模板缺失=回退小黄钻占位（BattleRoot 已打缺失日志）。
-                    int tier = n.V0;
-                    GameObject template = _oreTemplates != null && tier >= 1 && tier <= _oreTemplates.Length
-                        ? _oreTemplates[tier - 1] : null;
-                    GameObject ore;
-                    if (template != null)
+                    // 4U4（用户拍板）：掉落特效先在死亡格播（进 _effects——排空闸门会等它寿终），
+                    // 播完才显示矿体——现身由 Update 的待处理表按 ShowAt 定时（ShowAt=本结点时刻+特效时长），
+                    // 现身后同路径待机特效开始循环。
+                    Vector3 cellWorld = CellWorld(n.CellX, n.CellY);
+                    SpawnEffectAt(EffectVisualConfig.OreDropEffect, cellWorld, 0f, t, _player.Rate, OreDropEffectScale);
+                    float dropDuration = _pools.TryGetValue(EffectVisualConfig.OreDropEffect, out PrefabPool dropPool)
+                        ? dropPool.Duration : 0.8f;
+                    _pendingOres.Add(new PendingOre
                     {
-                        ore = Instantiate(template);
-                        ore.name = $"Ore_{n.UnitId}_T{tier}";
-                        MeshRenderer shell = ore.GetComponentInChildren<MeshRenderer>();
-                        float diameter = shell != null ? shell.bounds.size.x : 0.8f;
-                        ore.transform.rotation = Quaternion.identity;
-                        ore.transform.position = CellWorld(n.CellX, n.CellY) + new Vector3(0f, diameter * 0.5f + 0.08f, 0f);
-                    }
-                    else
-                    {
-                        ore = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                        ore.name = $"Ore_{n.UnitId}_T{tier}";
-                        float size = tier >= 3 ? 0.55f : tier == 2 ? 0.42f : 0.3f;
-                        ore.transform.localScale = new Vector3(size, size, size);
-                        ore.transform.rotation = Quaternion.Euler(45f, 0f, 45f);
-                        ore.transform.position = CellWorld(n.CellX, n.CellY) + new Vector3(0f, 0.35f + size * 0.3f, 0f);
-                        ore.GetComponent<MeshRenderer>().material.color = new Color(1f, 0.85f, 0.25f, 1f);
-                    }
-                    _ores.Add(ore);
+                        UnitId = n.UnitId,
+                        Tier = n.V0,
+                        CellX = n.CellX, CellY = n.CellY,
+                        ShowAt = t + dropDuration,
+                    });
                     break;
                 }
 
@@ -316,6 +317,7 @@ namespace AutoChess.Presentation
             {
                 _lastRate = rate;
                 for (int i = 0; i < _effects.Count; i++) SyncRate(_effects[i].Go, rate);
+                for (int i = 0; i < _oreIdles.Count; i++) SyncRate(_oreIdles[i].Go, rate);   // 4U4：矿待机特效随速率
             }
 
             // 1) 预排演出发火：FireAt 到点即播（弹体/爆炸/挥砍/buff 短爆——时刻全由计划预排）
@@ -349,6 +351,15 @@ namespace AutoChess.Presentation
                 }
             }
 
+            // 3.5) 4U4：矿体延迟现身（掉落特效播完）——同格多矿散开 + 待机特效起播
+            for (int i = _pendingOres.Count - 1; i >= 0; i--)
+            {
+                if (t < _pendingOres[i].ShowAt) continue;
+                PendingOre po = _pendingOres[i];
+                _pendingOres.RemoveAt(i);
+                SpawnOre(po);
+            }
+
             if (_list.Count == 0 && _floats.Count == 0) return;
 
             for (int i = _list.Count - 1; i >= 0; i--)
@@ -375,7 +386,8 @@ namespace AutoChess.Presentation
                     continue;
                 }
                 Transform tr = f.Go.transform;
-                tr.position = f.World + new Vector3(0f, age * 0.8f, 0f);
+                // 上飘方向=身体平面内的 up（相机 up）——旧版走世界 Y，会飘出立牌所在平面
+                tr.position = f.World + (_camRot * Vector3.up) * (age * 0.8f);
                 Color c = f.Color;
                 c.a = 1f - age;
                 f.Tm.color = c;
@@ -453,18 +465,74 @@ namespace AutoChess.Presentation
             SpawnEffectAt(path, victim.Position, 0f, t, _player.Rate);
         }
 
-        private void SpawnEffectAt(string path, Vector3 world, float yaw, float t, float rate)
+        private void SpawnEffectAt(string path, Vector3 world, float yaw, float t, float rate, float scale = 0f)
         {
             GameObject go = SpawnFromPool(path, path, Color.black, rate);
             if (go == null) return;
             go.transform.position = world;
             go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (scale > 0f) go.transform.localScale = Vector3.one * scale;   // 0=沿用预制体根缩放（4U4 晶矿特效用）
             _effects.Add(new ActiveEffect
             {
                 Go = go, Path = path, SpawnAt = t,
                 Duration = _pools[path].Duration,
             });
             EffectSpawnCount++;
+        }
+
+        /// <summary>矿体现身（4U4）：三档光球在死亡格落位——同格多矿按 120° 扇角散开（第 k 颗往后偏移，
+        /// 第 0 颗居格心），随即起播待机特效（循环、随速率驱驰、不进排空闸门计数——活到清台）。
+        /// 模板缺失=回退小黄钻占位（BattleRoot 已打缺失日志）。</summary>
+        private void SpawnOre(PendingOre po)
+        {
+            Vector3 cell = CellWorld(po.CellX, po.CellY);
+
+            long cellKey = ((long)po.CellY << 8) | po.CellX;
+            _oreCountByCell.TryGetValue(cellKey, out int k);
+            _oreCountByCell[cellKey] = k + 1;
+            Vector3 scatter = Vector3.zero;
+            if (k > 0)
+            {
+                float ang = ((k - 1) * 120f + 60f) * Mathf.Deg2Rad;
+                scatter = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * OreScatterRadius;
+            }
+
+            GameObject template = _oreTemplates != null && po.Tier >= 1 && po.Tier <= _oreTemplates.Length
+                ? _oreTemplates[po.Tier - 1] : null;
+            GameObject ore;
+            if (template != null)
+            {
+                ore = Instantiate(template);
+                ore.name = $"Ore_{po.UnitId}_T{po.Tier}";
+                MeshRenderer shell = ore.GetComponentInChildren<MeshRenderer>();
+                float diameter = shell != null ? shell.bounds.size.x : 0.8f;
+                ore.transform.rotation = Quaternion.identity;
+                ore.transform.position = cell + scatter + new Vector3(0f, diameter * 0.5f + 0.08f, 0f);
+            }
+            else
+            {
+                ore = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                ore.name = $"Ore_{po.UnitId}_T{po.Tier}";
+                float size = po.Tier >= 3 ? 0.55f : po.Tier == 2 ? 0.42f : 0.3f;
+                ore.transform.localScale = new Vector3(size, size, size);
+                ore.transform.rotation = Quaternion.Euler(45f, 0f, 45f);
+                ore.transform.position = cell + scatter + new Vector3(0f, 0.35f + size * 0.3f, 0f);
+                ore.GetComponent<MeshRenderer>().material.color = new Color(1f, 0.85f, 0.25f, 1f);
+            }
+            _ores.Add(ore);
+
+            if (_effectTemplates.ContainsKey(EffectVisualConfig.OreIdleEffect))
+            {
+                GameObject idle = SpawnFromPool(EffectVisualConfig.OreIdleEffect, EffectVisualConfig.OreIdleEffect,
+                    Color.black, _player != null ? _player.Rate : 1f);
+                if (idle != null)
+                {
+                    idle.transform.position = ore.transform.position;
+                    idle.transform.rotation = Quaternion.identity;
+                    idle.transform.localScale = Vector3.one * OreIdleEffectScale;
+                    _oreIdles.Add(new ActiveEffect { Go = idle, Path = EffectVisualConfig.OreIdleEffect });
+                }
+            }
         }
 
         /// <summary>出池（含粒子重播与速率应用）。key=池键（分色变体各建一池）；模板缺失（BattleRoot 已打日志）返回 null。</summary>
@@ -604,6 +672,14 @@ namespace AutoChess.Presentation
             public GameObject Go;
             public string Path;
             public float SpawnAt, Duration;
+        }
+
+        /// <summary>掉落待现身（4U4）：ShowAt=结点时刻+掉落特效时长——到点才落矿体。</summary>
+        private struct PendingOre
+        {
+            public int UnitId, Tier;
+            public byte CellX, CellY;
+            public float ShowAt;
         }
 
         private struct PendingSkillVisual

@@ -397,10 +397,10 @@ namespace AutoChess.Tests
             Assert.AreEqual(droppedAfterR1, dropped.Count, "普通关无掉落事件");
         }
 
-        // ─────────────────────── 留存与门禁（#17⑥⑧） ───────────────────────
+        // ─────────────────────── 留存与门禁（#17⑥⑧；2026-12-03 修订：矿不再拦截开战） ───────────────────────
 
         [Test]
-        public void Drop_PartialLoss_OresPersistAndBlockNextBattle()
+        public void Drop_PartialLoss_OresPersistAcrossPreps()
         {
             var bus = new EventBus();
             var dropped = new List<OreDroppedEvent>();
@@ -431,33 +431,35 @@ namespace AutoChess.Tests
             // 结算期（非备战期）捡矿被拒
             Assert.IsFalse(s.PickOre(oreId), "Settlement 期捡矿拒（PickOre 仅 Prep）");
 
-            // 跨期留存：进 R2 备战，矿还在 → 开战被门禁拒（#17⑥）
+            // 跨期留存：进 R2 备战，矿还在——但 2026-12-03 起晶矿不参与开战门禁（可留到后续备战期再捡）
             Assert.IsTrue(s.StartPrep());
             Assert.AreEqual(1, s.OresOnGround.Count, "EnterPrep 不清晶矿列表（跨期留存）");
-            Assert.IsFalse(s.StartBattle(), "场上有未拾取晶矿 → 开战纯拒绝");
-            Assert.AreEqual(GamePhase.Prep, s.Phase, "拒绝时相位不动");
-            Assert.AreEqual(0, s.EnemyRoster.Count, "拒绝时敌方未生成");
+            Assert.IsTrue(s.CanStartBattle, "棋盘有棋子、无待选策略 → 允许开战（矿不参与门禁）");
+            Assert.IsTrue(s.StartBattle(), "场上有未拾取晶矿也放行");
+            Assert.AreEqual(1, s.OresOnGround.Count, "开战不清矿列表");
+            Assert.AreEqual(GamePhase.Settlement, s.Phase, "R2 空编成秒胜 → 内联结算");
 
-            // 捡完解锁
+            // 矿仍可捡：跨两期留存，备战期捡走即移出
+            Assert.IsTrue(s.StartPrep(), "R2 → R3 备战");
+            Assert.AreEqual(1, s.OresOnGround.Count, "矿跨两期留存");
             Assert.IsTrue(s.PickOre(oreId), "备战期捡矿成功");
             Assert.AreEqual(0, s.OresOnGround.Count, "唯一出口：捡走即移出列表");
-            Assert.IsTrue(s.StartBattle(), "捡完晶矿 → 开战放行");
         }
 
         [Test]
-        public void StartBattle_BlockedWhileOreOnGround_PureRejection()
+        public void StartBattle_AllowedWhileOreOnGround()
         {
             var ores = Pool(Gold(11, 100));
-            // 掉 1 矿 → 进 R2 备战 → 门禁四不动断言
+            // 掉 1 矿 → 进 R2 备战 → 开战不再被矿拦（2026-12-03 口径）
             var bus = new EventBus();
             var s = DropOne(bus, 1, ores, out int id);
-            uint seedBefore = s.LastBattleSeed;
-            Assert.IsFalse(s.StartBattle(), "有矿拒");
-            Assert.AreEqual(GamePhase.Prep, s.Phase, "相位不动");
-            Assert.AreEqual(0, s.EnemyRoster.Count, "敌方未生成");
-            Assert.AreEqual(seedBefore, s.LastBattleSeed, "种子字段不动（会话随机流零消耗）");
-            Assert.IsTrue(s.PickOre(id), "捡走");
-            Assert.IsTrue(s.StartBattle(), "捡完解锁开战");
+            Assert.IsTrue(s.CanStartBattle, "棋盘有棋子、无待选策略");
+            Assert.IsTrue(s.StartBattle(), "有矿也放行（晶矿不参与门禁）");
+            Assert.AreEqual(GamePhase.Settlement, s.Phase, "R2 空编成秒胜 → 内联结算");
+            Assert.AreEqual(1, s.OresOnGround.Count, "矿跨战留存");
+            Assert.IsTrue(s.StartPrep(), "结算 → 下一回合备战");
+            Assert.IsTrue(s.PickOre(id), "备战期捡走");
+            Assert.AreEqual(0, s.OresOnGround.Count, "捡完即移出");
         }
 
         [Test]

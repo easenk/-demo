@@ -52,12 +52,13 @@ namespace AutoChess.Tests
         private static EnemyRoundEntry Round(int round, params EnemySpawn[] spawns)
             => new EnemyRoundEntry(round, spawns);
 
-        /// <summary>N 只怪塞满敌方半场（血尽链构造；i%8 列、3+i/8 行恰好铺 24 格）。</summary>
-        private static EnemySpawn[] Swarm(int count)
+        /// <summary>N 只"必杀"怪（5000 血 / 200 攻 / 射程 5，铺满敌方半场 24 格）：2026-12-03 门禁起"空场"
+        /// 不再能开战，败局一律用它制造——棋子必死、怪一只不死 → 扣血恒 = DamageBase + N。</summary>
+        private static EnemySpawn[] LethalSwarm(int count)
         {
             var list = new List<EnemySpawn>();
             for (int i = 0; i < count; i++)
-                list.Add(Foe(30, 0, new Pos(4 + i % 4, i / 4)));   // 左右分：敌方半场 24 格铺满（列 4~7 × 行 0~5）
+                list.Add(Foe(5000, 200, new Pos(4 + i % 4, i / 4), range: 5));
             return list.ToArray();
         }
 
@@ -156,8 +157,11 @@ namespace AutoChess.Tests
         private static void RunToEnd(GameSession s)
         {
             if (s.Phase == GamePhase.PreRun) Assert.IsTrue(s.StartRun());
+            int guard = 0;
             while (s.Phase != GamePhase.RunOver)
             {
+                // 每回合消耗两次迭代（Settlement→StartPrep、PlayRound），上限按回合数×2 留余量
+                Assert.Less(guard++, GameSession.TotalRounds * 2 + 4, "终局推进超出回合上限——先检查是否忘了让棋子上场");
                 if (s.Phase == GamePhase.Settlement) { Assert.IsTrue(s.StartPrep()); continue; }
                 PlayRound(s);
             }
@@ -232,9 +236,29 @@ namespace AutoChess.Tests
             var s = New(new EventBus(), Tables(SingleChar()));
             Assert.IsFalse(s.StartBattle(), "PreRun 拒");
             Assert.IsTrue(s.StartRun());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             Assert.IsTrue(s.StartBattle());
             Assert.IsFalse(s.StartBattle(), "已内联结算为 Settlement：再开战拒");
             Assert.IsFalse(s.StartBattle(), "Settlement 期开战拒（必须先 StartPrep）");
+        }
+
+        [Test]
+        public void StartBattle_EmptyPlayerBoard_PureRejection()
+        {
+            var s = New(new EventBus(), Tables(SingleChar()));
+            Assert.IsTrue(s.StartRun());
+            Assert.IsFalse(s.CanStartBattle, "初始只有商店与空棋盘，不允许开战");
+            Assert.IsFalse(s.StartBattle(), "棋盘无角色上场 → 纯拒绝");
+            Assert.AreEqual(GamePhase.Prep, s.Phase, "拒绝时相位不动");
+            Assert.AreEqual(0, s.EnemyRoster.Count, "拒绝时敌方未生成");
+            Assert.AreEqual(0u, s.LastBattleSeed, "拒绝时战斗种子未抽取");
+
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsFalse(s.CanStartBattle, "只买在备战席仍不算上场");
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
+            Assert.IsTrue(s.CanStartBattle, "至少一名棋子上场后解锁");
+            Assert.IsTrue(s.StartBattle());
         }
 
         [Test]
@@ -244,6 +268,8 @@ namespace AutoChess.Tests
             Assert.IsFalse(s.StartPrep(), "PreRun 拒");
             Assert.IsTrue(s.StartRun());
             Assert.IsFalse(s.StartPrep(), "Prep 拒");
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             Assert.IsTrue(s.StartBattle());
             Assert.IsTrue(s.StartPrep(), "Settlement → 下一回合备战应成功");
             Assert.AreEqual(2, s.Round);
@@ -360,6 +386,8 @@ namespace AutoChess.Tests
             });
             var s = New(bus, Tables(SingleChar(hp: 500, atk: 0, range: 5), enemies));
             Assert.IsTrue(s.StartRun());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             Assert.IsTrue(s.StartBattle());
             var foe = s.EnemyRoster.ToArray();
             Assert.AreEqual(2, foe.Length, "兜底不丢怪");
@@ -374,19 +402,24 @@ namespace AutoChess.Tests
             var removed = new List<UnitRemovedEvent>();
             bus.Subscribe<UnitRemovedEvent>(e => removed.Add(e));
 
-            // R1 两只怪 + 玩家空场 → 构造即终局判负，敌方活着留在棋盘 → EnterPrep 整体退场
+            // R1 两只强怪击杀一名弱棋子 → 敌方存活到 EnterPrep 再整体退场
             var enemies = new EnemyTable(new[]
             {
-                Round(1, Foe(500, 0, new Pos(5, 1)), Foe(500, 0, new Pos(5, 3))),
+                Round(1, Foe(500, 200, new Pos(5, 1)), Foe(500, 200, new Pos(5, 3))),
             });
-            var s = New(bus, Tables(SingleChar(), enemies));
+            var s = New(bus, Tables(SingleChar(hp: 1, atk: 0), enemies));
             Assert.IsTrue(s.StartRun());
-            Assert.IsTrue(s.StartBattle());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
+            PlayRound(s);
             Assert.AreEqual(2, s.EnemyRoster.Count, "战后敌方还在名册");
+            int foeA = s.EnemyRoster[0].Id, foeB = s.EnemyRoster[1].Id;
 
             Assert.IsTrue(s.StartPrep());
             Assert.AreEqual(0, s.EnemyRoster.Count, "敌方整体退场（名册清空）");
-            Assert.AreEqual(2, removed.Count, "两只各发一条 UnitRemovedEvent");
+            Assert.AreEqual(3, removed.Count, "玩家阵亡清格 1 条 + 两只敌退场各 1 条");
+            Assert.IsTrue(removed.Exists(e => e.UnitId == foeA), "敌 A 移出（战斗里已走位，格位不是编成原格）");
+            Assert.IsTrue(removed.Exists(e => e.UnitId == foeB), "敌 B 移出");
             Assert.IsNull(s.Board.GetOccupant(new Pos(5, 1)), "棋盘敌半场清空");
             Assert.IsNull(s.Board.GetOccupant(new Pos(5, 3)));
         }
@@ -498,7 +531,9 @@ namespace AutoChess.Tests
         {
             var s = New(new EventBus(), Tables(SingleChar()));
             Assert.IsTrue(s.StartRun());
-            Assert.IsTrue(s.StartBattle());   // R1 空编成 → 内联结算
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
+            Assert.IsTrue(s.StartBattle());   // R1 空编成 → 秒胜内联结算（棋盘有人才允许开战）
             Assert.AreEqual(GamePhase.Settlement, s.Phase);
             int goldAfterSettle = s.Eco.Gold;
 
@@ -955,11 +990,19 @@ namespace AutoChess.Tests
             bus.Subscribe<HpChangedEvent>(e => hp.Add(e));
             bus.Subscribe<RoundEndedEvent>(e => ended.Add(e));
 
-            // R2 两只怪 + 玩家空场败：扣 = DamageBase(3) + 存活敌人数(2) = 5（2026-10-27 拍板公式）
-            var enemies = new EnemyTable(new[] { Round(2, Foe(500, 0, new Pos(5, 3)), Foe(500, 0, new Pos(5, 4))) });
-            var s = New(bus, Tables(SingleChar(), enemies));
-            RunToPrep(s, 2);
-            Assert.IsTrue(s.StartBattle());   // 空场 → 构造即终局判负（内联结算）
+            // R2 两只强怪秒杀 1 血炮灰：扣 = DamageBase(3) + 存活敌人数(2) = 5（2026-10-27 拍板公式）
+            //（2026-12-03 开战门禁起棋盘必须有棋子，故用炮灰代替旧"空场"制造败局）
+            var enemies = new EnemyTable(new[]
+            {
+                Round(2, Foe(5000, 200, new Pos(5, 3), range: 5), Foe(5000, 200, new Pos(5, 4), range: 5)),
+            });
+            var s = New(bus, Tables(SingleChar(hp: 1, atk: 0), enemies));
+            Assert.IsTrue(s.StartRun());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
+            PlayRound(s);   // R1：空编成秒胜
+            Assert.IsTrue(s.StartPrep());
+            PlayRound(s);   // R2：炮灰阵亡 → 战败结算
 
             Assert.AreEqual(GameSession.StartHp - 5, s.PlayerHp,
                 "DamageBase + 存活数（扣 5 即净 -5；2026-11-02 拍板删除每场回血）");
@@ -979,11 +1022,16 @@ namespace AutoChess.Tests
             var hp = new List<HpChangedEvent>();
             bus.Subscribe<HpChangedEvent>(e => hp.Add(e));
 
-            // R1 奖励关两只怪 + 空场败：豁免条款——奖励关败不掉血
-            var enemies = new EnemyTable(new[] { Round(1, Foe(500, 0, new Pos(5, 3)), Foe(500, 0, new Pos(5, 4))) });
-            var s = New(bus, Tables(SingleChar(), enemies));
+            // R1 奖励关两只强怪秒杀 1 血炮灰：豁免条款——奖励关败不掉血
+            var enemies = new EnemyTable(new[]
+            {
+                Round(1, Foe(5000, 200, new Pos(5, 3), range: 5), Foe(5000, 200, new Pos(5, 4), range: 5)),
+            });
+            var s = New(bus, Tables(SingleChar(hp: 1, atk: 0), enemies));
             Assert.IsTrue(s.StartRun());
-            Assert.IsTrue(s.StartBattle());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
+            PlayRound(s);   // 真打完才走豁免分支（战败 → 结算）
 
             Assert.AreEqual(GameSession.StartHp, s.PlayerHp, "奖励关败不掉血");
             Assert.AreEqual(0, hp.Count, "无扣血事件");
@@ -1023,13 +1071,16 @@ namespace AutoChess.Tests
             var bills = new List<IncomeSettledEvent>();
             bus.Subscribe<IncomeSettledEvent>(e => bills.Add(e));
 
-            // R6 一只强怪（玩家空场败）→ 精英败：档位不涨（#21⑨）
+            // R6 一只强怪秒杀 1 血炮灰 → 精英败：档位不涨（#21⑨）
             var enemies = new EnemyTable(new[] { Round(6, Foe(5000, 200, new Pos(4, 4), range: 5)) });
-            var s = New(bus, Tables(SingleChar(), enemies));
-            RunToPrep(s, 6);
-            Assert.IsTrue(s.StartBattle());   // 空场败（内联结算）
+            var s = New(bus, Tables(SingleChar(hp: 1, atk: 0), enemies));
+            Assert.IsTrue(s.StartRun());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
+            RunToPrep(s, 6);                  // R1~R5 空编成：棋在场 → 全秒胜
+            PlayRound(s);   // R6 炮灰阵亡 → 败（内联结算不适用，真打完）
 
-            RunToEnd(s);   // R7~R14 空编成秒胜打完
+            RunToEnd(s);   // R7~R14 空编成秒胜打完（EnterPrep 复活炮灰归位）
             var fixedGold = bills.Select(b => b.Bill.FixedGold).ToArray();
             Assert.AreEqual(14, fixedGold.Length, "血没尽的败局也能打完全程（血尽链在别条测试锁）");
             Assert.AreEqual(5, fixedGold[6], "R7 场固定段位仍 5（R6 败不涨段）");
@@ -1099,29 +1150,26 @@ namespace AutoChess.Tests
             var hpEvents = new List<HpChangedEvent>();
             bus.Subscribe<HpChangedEvent>(e => hpEvents.Add(e));
 
-            // R12/R13 空场败各扣 7+24=31 → 血 38；R14 弱 Boss t30 快杀 → 限时回血 +35 → 73
+            // R12/R13 必杀怪全存活各扣 7+24=31 → 血 38；R14 弱 Boss t30 快杀 → 限时回血 +35 → 73
             var enemies = new EnemyTable(new[]
             {
-                Round(12, Swarm(24)),
-                Round(13, Swarm(24)),
+                Round(12, LethalSwarm(24)),
+                Round(13, LethalSwarm(24)),
                 Round(14, Foe(30, 0, new Pos(4, 4), atkIv: 1f, name: "深渊魔王")),
             });
             var s = New(bus, Tables(SingleChar(hp: 500, atk: 100, range: 5), enemies));
             Assert.IsTrue(s.StartRun());
             Assert.IsTrue(s.Buy(0));
-            int playerId = s.Bench[0].Id;
-            Assert.IsTrue(s.PlaceOnBoard(playerId, new Pos(0, 0)));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             RunToPrep(s, 12);   // R1~R11 空编成：棋在场 → 全秒胜不掉血
 
-            Assert.IsTrue(s.TakeOffBoard(playerId), "R12 备战下棋 → 空场败");
-            PlayRound(s);   // R12 败 31
+            PlayRound(s);   // R12 棋子被必杀怪围杀 → 败 31
             Assert.IsTrue(s.StartPrep());
             PlayRound(s);   // R13 败 31
             Assert.IsTrue(s.StartPrep());
             Assert.AreEqual(GameSession.StartHp - 62, s.PlayerHp,
                 "两场惨败各扣 31（净 -31×2）");
-            Assert.IsTrue(s.PlaceOnBoard(playerId, new Pos(0, 0)), "R14 重新上场");
-            PlayRound(s);
+            PlayRound(s);   // R14：EnterPrep 已复活归位，一击杀 Boss
 
             var heal = hpEvents.Last();
             Assert.AreEqual(35, heal.Delta, "≤2700 步击杀 Boss → +35（#21⑨）");
@@ -1139,24 +1187,21 @@ namespace AutoChess.Tests
             // Boss 血 10000、玩家 100 攻 1s/击 → 100 击 ≈ 3000 步 > 2700 限时线 → 超时获胜只回 10
             var enemies = new EnemyTable(new[]
             {
-                Round(12, Swarm(24)),
-                Round(13, Swarm(24)),
+                Round(12, LethalSwarm(24)),
+                Round(13, LethalSwarm(24)),
                 Round(14, Foe(10000, 0, new Pos(4, 4), atkIv: 1f, range: 1, name: "深渊魔王")),
             });
             var s = New(bus, Tables(SingleChar(hp: 500, atk: 100, range: 5), enemies));
             Assert.IsTrue(s.StartRun());
             Assert.IsTrue(s.Buy(0));
-            int playerId = s.Bench[0].Id;
-            Assert.IsTrue(s.PlaceOnBoard(playerId, new Pos(0, 0)));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             RunToPrep(s, 12);   // R1~R11 空编成：棋在场 → 全秒胜不掉血
 
-            Assert.IsTrue(s.TakeOffBoard(playerId), "R12 备战下棋 → 空场败");
-            PlayRound(s);   // R12 败 31
+            PlayRound(s);   // R12 棋子被必杀怪围杀 → 败 31
             Assert.IsTrue(s.StartPrep());
             PlayRound(s);   // R13 败 31
             Assert.IsTrue(s.StartPrep());
-            Assert.IsTrue(s.PlaceOnBoard(playerId, new Pos(0, 0)));
-            PlayRound(s);
+            PlayRound(s);   // R14：复活归位后磨死 Boss（超时线外）
 
             Assert.Greater(s.Combat.TickCount, GameSession.BossTimeLimitTicks, "这场确实拖过了 90 秒线");
             var heal = hpEvents.Last();
@@ -1176,18 +1221,16 @@ namespace AutoChess.Tests
             bus.Subscribe<RunFinishedEvent>(e => finished.Add(e));
             bus.Subscribe<RoundEndedEvent>(e => ended.Add(e));
 
-            // R14 强 Boss + 空场败：血量清零判负（不走 DamageBase+存活数公式）
-            var enemies = new EnemyTable(new[] { Round(14, Foe(500, 200, new Pos(4, 4), range: 5, name: "深渊魔王")) });
+            // R14 强 Boss 秒杀棋子 → Boss 败：血量清零判负（不走 DamageBase+存活数公式）
+            var enemies = new EnemyTable(new[] { Round(14, Foe(5000, 200, new Pos(4, 4), range: 5, name: "深渊魔王")) });
             var s = New(bus, Tables(SingleChar(), enemies));
             Assert.IsTrue(s.StartRun());
             Assert.IsTrue(s.Buy(0));
-            int playerId = s.Bench[0].Id;
-            Assert.IsTrue(s.PlaceOnBoard(playerId, new Pos(0, 0)));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             RunToPrep(s, 14);   // R1~R13 空编成：棋在场 → 全秒胜，血 100 进 R14
             Assert.AreEqual(GameSession.StartHp, s.PlayerHp, "R14 前无扣血");
 
-            Assert.IsTrue(s.TakeOffBoard(playerId), "R14 备战下棋 → 空场对 Boss");
-            Assert.IsTrue(s.StartBattle());
+            PlayRound(s);   // R14：Boss 围杀棋子 → 判负终局
 
             Assert.IsTrue(s.RunOver, "Boss 败 = 判负终局");
             Assert.AreEqual(0, s.PlayerHp, "血量清零");
@@ -1209,16 +1252,19 @@ namespace AutoChess.Tests
             bus.Subscribe<RoundEndedEvent>(e => ended.Add(e));
             bus.Subscribe<RunFinishedEvent>(e => finished.Add(e));
 
-            // 惨败链：R2~R4 各 24 只怪（每场扣 3+24=27）、R5 奖励关 2 只（豁免 0）、R6 精英 24 只（8+24=32）
+            // 惨败链：R2~R4 各 24 只必杀怪（每场扣 3+24=27）、R5 奖励关 2 只必杀怪（豁免 0）、R6 精英 24 只（8+24=32）
             var enemies = new EnemyTable(new[]
             {
-                Round(2, Swarm(24)),
-                Round(3, Swarm(24)),
-                Round(4, Swarm(24)),
-                Round(5, Foe(30, 0, new Pos(5, 3)), Foe(30, 0, new Pos(5, 4))),
-                Round(6, Swarm(24)),
+                Round(2, LethalSwarm(24)),
+                Round(3, LethalSwarm(24)),
+                Round(4, LethalSwarm(24)),
+                Round(5, Foe(5000, 200, new Pos(5, 3), range: 5), Foe(5000, 200, new Pos(5, 4), range: 5)),
+                Round(6, LethalSwarm(24)),
             });
             var s = New(bus, Tables(SingleChar(), enemies));
+            Assert.IsTrue(s.StartRun());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             RunToEnd(s);
 
             Assert.IsTrue(s.RunOver, "血尽终局");
@@ -1283,10 +1329,14 @@ namespace AutoChess.Tests
             // A 直接开战；B 同种子但先手动刷一次商店（会话随机多消耗一次上架）→ 种子不同
             var a = New(new EventBus(), Tables(SingleChar()), 77u);
             Assert.IsTrue(a.StartRun());
+            Assert.IsTrue(a.Buy(0));
+            Assert.IsTrue(a.PlaceOnBoard(a.Bench[0].Id, new Pos(0, 0)));
             Assert.IsTrue(a.StartBattle());
 
             var b = New(new EventBus(), Tables(SingleChar()), 77u);
             Assert.IsTrue(b.StartRun());
+            Assert.IsTrue(b.Buy(0));
+            Assert.IsTrue(b.PlaceOnBoard(b.Bench[0].Id, new Pos(0, 0)));
             Assert.IsTrue(b.RefreshShop());
             Assert.IsTrue(b.StartBattle());
 
@@ -1299,6 +1349,8 @@ namespace AutoChess.Tests
         {
             var s = New(new EventBus(), Tables(SingleChar()), 12345u);
             Assert.IsTrue(s.StartRun());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
             var seeds = new List<uint>();
             for (int i = 0; i < 3; i++)
             {

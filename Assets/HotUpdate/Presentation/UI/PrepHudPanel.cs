@@ -70,6 +70,7 @@ namespace AutoChess.Presentation
         private GTextField _hpTxt;
         private GTextField _unsmithTxt;
         private GButton _unsmithBtn;
+        private GButton _settingsBtn;      // 4U4：n29 设置入口（开 SettingPanel）
         private GComponent[] _eqSlots;     // 背包 eq1~eq25（Item_eq 实例）
         private GLoader[] _eqLoaders;
         private GComponent _trashLeft;
@@ -123,7 +124,7 @@ namespace AutoChess.Presentation
             _beginBtn = null; _expBtn = null; _shopBtn = null;
             _levelTxt = null; _expTxt = null; _priceTxt = null; _expBar = null; _goldTxt = null;
             _nodes = null; _syTxts = null; _benchCards = null;
-            _hpTxt = null; _unsmithTxt = null;
+            _hpTxt = null; _unsmithTxt = null; _settingsBtn = null;
             _benchRoleBoxes = null;
             _benchEqSlots = null; _benchEqLoaders = null; _benchStarCtrls = null;
             _eqSlots = null; _eqLoaders = null;
@@ -195,6 +196,7 @@ namespace AutoChess.Presentation
             _hpTxt = (GTextField)((GComponent)View.GetChild("n30")).GetChild("n1");          // Health 组件实例
             _unsmithBtn = (GButton)View.GetChild("n31");                                    // Disassembler 组件实例
             _unsmithTxt = (GTextField)_unsmithBtn.GetChild("count");
+            _settingsBtn = (GButton)View.GetChild("n29");                                   // 4U4：设置入口（SettingPanel）
 
             _trashLeft = View.GetChild("trashLeftBox") as GComponent;
             _trashRight = View.GetChild("trashRightBox") as GComponent;
@@ -215,14 +217,14 @@ namespace AutoChess.Presentation
             Bind<SynergiesChangedEvent>(e => RefreshSynergies());
             Bind<InventoryChangedEvent>(e => RefreshInventory());
             Bind<RoundStartedEvent>(e => RefreshAll());
-            Bind<PolicyPickedEvent>(e => RefreshEconomy());
-            Bind<PolicyOfferedEvent>(e => _panels.Open(PanelId.PolicyChoose));   // 4U3 收官：策略三选一弹层（弹层拉会话现势填三按钮）
+            Bind<PolicyPickedEvent>(e => { RefreshEconomy(); RefreshBeginGate(); });
+            Bind<PolicyOfferedEvent>(e => { _panels.Open(PanelId.PolicyChoose); RefreshBeginGate(); });   // 4U3 收官：策略三选一弹层（弹层拉会话现势填三按钮）
             Bind<UnitAcquiredEvent>(e => RefreshBench());
-            Bind<UnitSoldEvent>(e => RefreshBench());
-            Bind<UnitMergedEvent>(e => RefreshBench());
-            Bind<BenchChangedEvent>(e => RefreshBench());
-            Bind<OreDroppedEvent>(e => RefreshOres());       // 战斗掉落入账（战→备转场后现势刷新）
-            Bind<OreOpenedEvent>(e => RefreshOres());        // 捡走即刷新（占位矿移除）
+            Bind<UnitSoldEvent>(e => { RefreshBench(); RefreshBeginGate(); });   // 场上最后一名棋子被卖出后立即置灰
+            Bind<UnitMergedEvent>(e => { RefreshBench(); RefreshBeginGate(); });
+            Bind<BenchChangedEvent>(e => { RefreshBench(); RefreshBeginGate(); });   // 上场/下场后同步开战门禁
+            Bind<OreDroppedEvent>(e => RefreshOres());   // 晶矿只刷新矿区，不再影响开战门禁
+            Bind<OreOpenedEvent>(e => RefreshOres());
         }
 
         private void HookInteractions()
@@ -230,6 +232,7 @@ namespace AutoChess.Presentation
             _beginBtn.onClick.Add(() => _beginBattle());
             _expBtn.onClick.Add(() => _session()?.BuyXp());
             _shopBtn.onClick.Add(() => _panels.Open(PanelId.Shop));
+            if (_settingsBtn != null) _settingsBtn.onClick.Add(() => _panels.Open(PanelId.Setting));   // 4U4：设置面板
 
             for (int i = 0; i < _benchCards.Length; i++)
             {
@@ -441,12 +444,13 @@ namespace AutoChess.Presentation
             return local.x >= 0f && local.y >= 0f && local.x <= comp.width && local.y <= comp.height;
         }
 
-        /// <summary>战斗期视觉切换（BattleRoot 驱动：开战隐藏备战组、战→备转场恢复）。
-        /// 备战组=BKClip/board/preBench/eqView/orebox/trashBox/beginBtn/expBtn/shopBtn/n31；
-        /// 常驻组=回合节点/羁绊/血量/n29（战斗期信息展示保留）。</summary>
+        /// <summary>战斗期视觉切换：整棵 PrepPanel 隐藏，不能只隐藏部分子件——
+        /// 否则回合条、血量、设置等常驻子件仍会留在战斗画面。战→备转场时整棵恢复。</summary>
         public void SetPhaseVisual(bool prepVisible)
         {
+            if (View == null) return;
             if (prepVisible) ApplyFullscreenBackdrop();   // 战→备揭幕前重铺（窗口尺寸变化的兜底）
+            View.visible = prepVisible;
             void Set(GObject g, bool v) { if (g != null) g.visible = v; }
             Set(View.GetChild("BKClip"), prepVisible);
             Set(View.GetChild("board"), prepVisible);
@@ -466,13 +470,22 @@ namespace AutoChess.Presentation
         /// MatchWidthOrHeight 会把 GRoot 拉到 2118x1080 一类——固定尺寸底图右侧露 198px 的 3D 战台。
         /// LoadingPanel 同款口径：View + BKClip 拉到 GRoot 实际大小；子件坐标一律不动（玩家版式保持
         /// 设计态，露出的只是拉伸的底图边缘）。</summary>
+        protected override void OnViewResized()
+        {
+            ApplyFullscreenBackdrop();
+        }
+
         private void ApplyFullscreenBackdrop()
         {
             if (View == null) return;
-            View.SetXY(0f, 0f);
             View.SetSize(GRoot.inst.width, GRoot.inst.height);
+            View.SetXY(0f, 0f);   // SetSize 会先触发关系重排，坐标必须后写
             GObject bk = View.GetChild("BKClip");
-            if (bk != null) bk.SetSize(GRoot.inst.width, GRoot.inst.height);
+            if (bk != null)
+            {
+                bk.SetSize(GRoot.inst.width, GRoot.inst.height);
+                bk.SetXY(0f, 0f);
+            }
         }
 
         // ─────────────────────── 刷新（全部从会话现势拉——事件只当"该刷了"的信号） ───────────────────────
@@ -486,6 +499,16 @@ namespace AutoChess.Presentation
             RefreshBench();
             RefreshInventory();
             RefreshOres();
+            RefreshBeginGate();   // 4U4：开战按钮变灰门禁
+        }
+
+        /// <summary>开战按钮与逻辑层共用 CanStartBattle：棋盘无人 / 有待选策略 / 非备战期（含终局）→ 置灰。
+        /// 晶矿不再影响按钮。变灰只是观感，实际拒绝仍由 BattleRoot.PlayNext 与 GameSession 双保险。</summary>
+        public void RefreshBeginGate()
+        {
+            GameSession s = _session();
+            if (_beginBtn == null) return;
+            _beginBtn.grayed = s == null || !s.CanStartBattle;
         }
 
         private void RefreshEconomy()

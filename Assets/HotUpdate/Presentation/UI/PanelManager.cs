@@ -19,6 +19,8 @@ namespace AutoChess.Presentation
         ExitConfirm = 9,    // 退出确认（4U4）
         DevStub = 10,       // 开发期链路验收桩（4U0；4U1 真界面就位后退役）
         Loading = 11,       // 转场加载面板（4U3 用户拍板：备↔战切换时遮住相机视角转换；GamePrepSwtichPanel）
+        Setting = 12,       // 设置面板（4U4：离开游戏/返回备战——用户包内 SettingPanel）
+        Battle = 13,        // 战斗期操作条（4U4：慢放/暂停/快进——用户包内 BattlePanel）
     }
 
     /// <summary>
@@ -76,6 +78,14 @@ namespace AutoChess.Presentation
         public void CloseAll()
         {
             foreach (PanelBase panel in _panels.Values) panel.Close();
+        }
+
+        /// <summary>清空注册表（4U4 回开始界面的场景回退用）：FGUI 的 Stage 跨场景存活（DontDestroyOnLoad），
+        /// 旧一局的面板实例必须先关再摘——否则新一局登记同 PanelId 会撞「已登记」。</summary>
+        public void Clear()
+        {
+            CloseAll();
+            _panels.Clear();
         }
     }
 }

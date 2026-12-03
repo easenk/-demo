@@ -130,7 +130,13 @@ namespace AutoChess.Presentation
         private static readonly Color FlashDamage = new Color(1f, 0.35f, 0.3f);
         private static readonly Color FlashHeal = new Color(0.45f, 1f, 0.55f);
         private static readonly Color FlashCast = new Color(0.55f, 0.75f, 1f);
-        private const float BarWidth = 0.72f, BarHeight = 0.07f, FillInset = 0.02f;
+
+        // 血蓝条尺寸口径（按素材身高取比例，单位=身体局部空间；世界尺寸由父节点 _scale 统一乘上）：
+        // 取代旧的 0.72/0.07 世界常量——旧口径同屏各体型单位一样长一样粗，观感不成比例。
+        // Sink=条基线相对素材顶端的下沉比例（吃掉透明留白，避免血条悬在半空）。
+        private const float BarWidthRatio = 0.30f, BarHeightRatio = 0.060f, BarInsetRatio = 0.016f, BarSinkRatio = 0.050f;
+
+        private float _barW, _barH, _barInset, _barMpY;   // 逐单位算好的条尺寸（身体局部单位）
 
         public UnitActor(GameObjectPool pool, Sprite white, Material bodyMat, Material barMat,
             ResolvedUnitVisual v, int unitId, bool playerSide, int hp, int maxHp, int mana, Vector3 cellWorld,
@@ -155,6 +161,16 @@ namespace AutoChess.Presentation
             _tr.localScale = Vector3.one;
             _tr.rotation = Quaternion.identity;
 
+            // 池化根会连带上一场的子件（假影/身体/血条都不随 ReleaseTo 清空）——装配前先清干净，
+            // 否则复用根的二次上场会叠出第二套血条（"某些角色两根血条"的根因）。
+            // 先 SetActive(false) 立即藏掉、再 Destroy 交给引擎帧末回收（Destroy 本身延迟一帧）。
+            for (int i = _tr.childCount - 1; i >= 0; i--)
+            {
+                GameObject stale = _tr.GetChild(i).gameObject;
+                stale.SetActive(false);
+                UnityEngine.Object.Destroy(stale);
+            }
+
             _shadow = MakeSprite(_root.transform, "Shadow", white, bodyMat, 1);
             _shadow.color = new Color(0f, 0f, 0f, 0.35f);
             _shadow.transform.localPosition = new Vector3(0f, 0.02f, 0f);   // 假影恒贴格面（root 不悬浮）
@@ -169,18 +185,27 @@ namespace AutoChess.Presentation
             _body.transform.localScale = new Vector3(_scale, _scale, 1f);
             _body.transform.rotation = cameraRotation;
 
-            // 血蓝条（对齐相机的公告板；战台相机固定——spawn 时一次性对齐即可；
-            // 4F：锚点=身体偏移 + 沿身体 up 的头顶距离——跟随悬浮/校准偏移）
+            // 血蓝条：挂在【身体】节点下——后仰旋转与体型缩放全部靠继承（结构上天然同平面、且随体型
+            // 等比），取代旧版"根节点下 + 硬设 cameraRotation + 世界常量尺寸"。flipX 只翻 sprite
+            // 不翻子节点，血条不会被镜像。
+            // 高度/尺寸真源=idle 首帧的 sprite 包围盒（烘焙期 BodyHeight 是近似值，素材带透明留白时
+            // 偏大、会把条顶到空中）；基线再按比例下沉一点，压掉顶端留白。
+            Sprite idle0 = v.Idle != null && v.Idle.Length > 0 ? v.Idle[0] : null;
+            float spriteH = idle0 != null ? idle0.bounds.size.y : Mathf.Max(0.01f, v.BodyHeight);
+            float topLocal = idle0 != null ? idle0.bounds.max.y : Mathf.Max(0f, v.BodyHeight - v.FeetOffset);
+            _barW = BarWidthRatio * spriteH;
+            _barH = BarHeightRatio * spriteH;
+            _barInset = BarInsetRatio * spriteH;
+            _barMpY = _barH * 1.25f;                                  // 蓝条中心在血条上方
             var barsGo = new GameObject("Bars");
-            barsGo.transform.SetParent(_tr, false);
-            float headH = v.BodyHeight * _scale + 0.12f;
-            barsGo.transform.localPosition = _groundOffset + new Vector3(0f, headH * _bodyUp.y, headH * _bodyUp.z);
-            barsGo.transform.rotation = cameraRotation;
+            barsGo.transform.SetParent(_body.transform, false);
+            barsGo.transform.localPosition = new Vector3(0f, topLocal - BarSinkRatio * spriteH + _barH * 0.5f, 0f);
+            barsGo.transform.localRotation = Quaternion.identity;      // 与身体同一平面（不再手工对齐相机）
             _bars = barsGo.transform;
 
             _hpBg = MakeSprite(_bars, "HpBg", white, barMat, 150);
             _hpBg.color = new Color(0.1f, 0.1f, 0.1f, 0.85f);
-            _hpBg.transform.localScale = new Vector3(BarWidth, BarHeight, 1f);
+            _hpBg.transform.localScale = new Vector3(_barW, _barH, 1f);
             _hpFill = MakeSprite(_bars, "HpFill", white, barMat, 151);
             _hpFill.color = playerSide ? new Color(0.3f, 0.95f, 0.4f) : new Color(0.95f, 0.35f, 0.3f);
             _hpFill.transform.localPosition = new Vector3(0f, 0f, -0.001f);
@@ -190,11 +215,11 @@ namespace AutoChess.Presentation
             {
                 _mpBg = MakeSprite(_bars, "MpBg", white, barMat, 152);
                 _mpBg.color = new Color(0.1f, 0.1f, 0.15f, 0.85f);
-                _mpBg.transform.localPosition = new Vector3(0f, BarHeight + 0.015f, 0f);
-                _mpBg.transform.localScale = new Vector3(BarWidth, BarHeight * 0.6f, 1f);
+                _mpBg.transform.localPosition = new Vector3(0f, _barMpY, 0f);
+                _mpBg.transform.localScale = new Vector3(_barW, _barH * 0.6f, 1f);
                 _mpFill = MakeSprite(_bars, "MpFill", white, barMat, 153);
                 _mpFill.color = new Color(0.35f, 0.6f, 1f);
-                _mpFill.transform.localPosition = new Vector3(0f, BarHeight + 0.015f, -0.001f);
+                _mpFill.transform.localPosition = new Vector3(0f, _barMpY, -0.001f);
             }
 
             PlayIdle(0f);
@@ -249,7 +274,9 @@ namespace AutoChess.Presentation
         public void FlashDamageColor(float t) => Flash(FlashDamage, t, 0.25f);
         public void FlashHealColor(float t) => Flash(FlashHeal, t, 0.25f);
 
-        public Vector3 HeadWorld => _body.transform.position + _bodyUp * (_feet + 1.0f * _scale);   // 4F：从身体实际位置出发（含校准偏移/悬浮）沿身体 up 到头顶
+        /// <summary>飘字锚点：身体 pivot 出发，沿身体 up 走「总高 - 脚底偏移」=素材头顶（世界单位）。
+        /// 旧版写死 1.0×_scale 与身高口径（BodyHeight×_scale）不一致——身高≠1 的素材会从胸口冒字。</summary>
+        public Vector3 HeadWorld => _body.transform.position + _bodyUp * (_bodyHeight * _scale - _feet);
 
         /// <summary>弹体出弹/落点高度（世界单位）= 施放者胸口（身高×0.55）——4F 可配置化口径：
         /// 取代旧常量 0.7（体型基准上调后胸口随体型走，所有单位普适；出弹/落点同高=水平直线飞行）。</summary>
@@ -351,17 +378,17 @@ namespace AutoChess.Presentation
         {
             if (_bars == null) return;
             float ratio = MaxHp > 0 ? Mathf.Clamp01(Hp / (float)MaxHp) : 0f;
-            float fillW = (BarWidth - FillInset * 2f) * ratio;
-            _hpFill.transform.localScale = new Vector3(Mathf.Max(fillW, 0.001f), BarHeight - FillInset * 2f, 1f);
-            _hpFill.transform.localPosition = new Vector3(-BarWidth / 2f + FillInset + fillW / 2f, 0f, -0.001f);
+            float fillW = (_barW - _barInset * 2f) * ratio;
+            _hpFill.transform.localScale = new Vector3(Mathf.Max(fillW, 0.001f), _barH - _barInset * 2f, 1f);
+            _hpFill.transform.localPosition = new Vector3(-_barW / 2f + _barInset + fillW / 2f, 0f, -0.001f);
             if (_mpFill != null)
             {
                 float m = _maxMana > 0 ? Mathf.Clamp01(Mana / (float)_maxMana) : 0f;
-                float w = (BarWidth - FillInset * 2f) * m;
-                float h = BarHeight * 0.6f - FillInset * 2f;
+                float w = (_barW - _barInset * 2f) * m;
+                float h = _barH * 0.6f - _barInset * 2f;
                 _mpFill.transform.localScale = new Vector3(Mathf.Max(w, 0.001f), h, 1f);
                 _mpFill.transform.localPosition = new Vector3(
-                    -BarWidth / 2f + FillInset + w / 2f, BarHeight + 0.015f, -0.001f);
+                    -_barW / 2f + _barInset + w / 2f, _barMpY, -0.001f);
             }
         }
 

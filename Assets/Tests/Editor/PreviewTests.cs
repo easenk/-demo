@@ -487,25 +487,29 @@ namespace AutoChess.Tests
             var bus = new EventBus();
             var counter = new BusCounter();
             counter.SubscribeAll(bus);
-            var s = new GameSession(bus, SeedA, CoverageTables());
+            // 秒胜链改走"敌方空编成"（2026-12-03 门禁起空场开战不再合法，必须棋盘有棋子）
+            var tables = CoverageTables();
+            tables.Enemies = EnemyTable.Empty;
+            var s = new GameSession(bus, SeedA, tables);
             Assert.IsTrue(s.StartRun());
-            // 不买不上场 → 空场 vs 傀儡 → 构造即终局（判负），SettleBattle 已内联
+            Assert.IsTrue(s.Buy(0), "唯一 1 费术士必上架");
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
 
             var p = new BattlePreviewer();
-            Assert.IsTrue(p.Start(s), "空场开战合法（门禁只挡矿/策略/相位）");
+            Assert.IsTrue(p.Start(s), "空编成开战合法（棋盘有棋子、无矿无策略）");
             Assert.AreEqual(GamePhase.Settlement, s.Phase, "秒胜链：StartBattle 尾部内联结算");
 
             var r = p.RunToEnd();
             Assert.AreEqual(0, r.Stream.Count, "战斗根本没发生——流为空");
             Assert.AreEqual(0, r.Snapshots.Count, "无关键帧");
             Assert.AreEqual(0, r.TickCount);
-            Assert.IsFalse(r.PlayerWon, "空场判负（PlayerWon = 敌清空且我方有人）");
+            Assert.IsTrue(r.PlayerWon, "敌方空编成判胜（PlayerWon = 敌清空且我方有人）");
             Assert.IsFalse(s.SettleBattle(), "已内联结算过——再调纯拒绝");
 
-            // 总线归还探针：进 R2 备战，敌方退场清格与回合事件都到达会话总线
+            // 总线归还探针：进 R2 备战，回合事件与摆位回放（下板）事件到达会话总线
             Assert.IsTrue(s.StartPrep());
             Assert.AreEqual(2, counter.Of("RoundStarted"), "R1+R2 回合开始");
-            Assert.AreEqual(1, counter.Of("UnitRemoved"), "敌方退场清格到达会话总线——棋盘/敌方单位总线已归还");
+            Assert.AreEqual(1, counter.Of("UnitRemoved"), "摆位回放下板（玩家棋子）到达会话总线——棋盘/单位总线已归还");
         }
 
         // ─────────────────────── ⑦ 晶矿记账在预演线程照常生效 ───────────────────────

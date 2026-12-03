@@ -61,6 +61,14 @@ namespace AutoChess.Presentation
         private const string PhysicalHit = "Assets/Res/Art/特效/Hit特效/素材来源1/枪械子弹受击.prefab";
         private const string MagicHit = "Assets/Res/Art/特效/Hit特效/素材来源1/紫色闪电受击.prefab";
 
+        // ── 晶矿三特效（4U4，来源2）──
+        /// <summary>掉落特效：死亡格上播放，播完才显示矿体。</summary>
+        public const string OreDropEffect = "Assets/Res/Art/特效/掉落物特效/素材来源2/掉落特效.prefab";
+        /// <summary>掉落物待机特效：掉落完成后随矿体循环播放（不进排空闸门计数）。</summary>
+        public const string OreIdleEffect = "Assets/Res/Art/特效/掉落物特效/素材来源2/掉落物待机特效.prefab";
+        /// <summary>拾取爆开特效：备战期点击矿体时在晶矿区播放（GoWrapper 入 FGUI）。</summary>
+        public const string OreBurstEffect = "Assets/Res/Art/特效/Hit特效/素材来源2/光元素爆炸特效.prefab";
+
         // ── buff 与治疗（来源2：Lana Casual RPG VFX）──
         private const string RedAura = "Assets/Res/Art/特效/buff特效/持续脚底光环/素材来源2/红色脚底光环.prefab";
         private const string BlueAura = "Assets/Res/Art/特效/buff特效/持续脚底光环/素材来源2/蓝色脚底光环.prefab";
@@ -200,6 +208,9 @@ namespace AutoChess.Presentation
                 TryAdd(ProjectilePathForChar(charId));
             TryAdd(PhysicalHit);
             TryAdd(MagicHit);
+            TryAdd(OreDropEffect);   // 4U4：晶矿三特效（掉落 / 待机 / 拾取爆开）
+            TryAdd(OreIdleEffect);
+            TryAdd(OreBurstEffect);
             foreach (var kv in _skills)
             {
                 var v = kv.Value;

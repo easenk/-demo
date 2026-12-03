@@ -706,7 +706,9 @@ namespace AutoChess.Tests
             Assert.AreEqual(1, s.Inventory.Items[index].DefId, "失败后散件不动");
 
             s.Eco.AddGold(50);
-            Assert.IsTrue(s.StartBattle());                     // 空场秒胜链 → Settlement
+            Assert.IsTrue(s.Buy(0));                            // 门禁：棋盘必须有棋子才能开战（2026-12-03）
+            Assert.IsTrue(s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0)));
+            Assert.IsTrue(s.StartBattle());                     // 空编成秒胜链 → Settlement
             Assert.IsFalse(s.UpgradeInventoryEquipment(index, 0), "非备战期拒绝");
         }
     }

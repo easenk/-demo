@@ -29,11 +29,14 @@ namespace AutoChess.Presentation
             if (View == null)
                 throw new InvalidOperationException($"面板 {Id} 视图创建失败——检查包名/组件名或 CreateView 覆写");
             GRoot.inst.AddChild(View);
+            FitViewToRoot();
+            GRoot.inst.onSizeChanged.Add(OnRootSizeChanged);
             OnViewCreated();
         }
 
         protected sealed override void OnClose()
         {
+            GRoot.inst.onSizeChanged.Remove(OnRootSizeChanged);
             OnViewClosing();
             if (View != null)
             {
@@ -42,6 +45,24 @@ namespace AutoChess.Presentation
                 View = null;
             }
         }
+
+        /// <summary>所有全屏面板统一跟随 GRoot 实际尺寸：先改尺寸触发包内 relations，再归零坐标。
+        /// 运行中切换分辨率时 GRoot 会发 onSizeChanged，已打开的面板也必须重排，不能只在打开时适配一次。</summary>
+        private void FitViewToRoot()
+        {
+            View.SetSize(GRoot.inst.width, GRoot.inst.height);
+            View.SetXY(0f, 0f);
+        }
+
+        private void OnRootSizeChanged()
+        {
+            if (View == null) return;
+            FitViewToRoot();
+            OnViewResized();
+        }
+
+        /// <summary>底图、遮罩、角标等需要额外处理的面板在此补充重排；普通子件由包内 relations 自动跟随。</summary>
+        protected virtual void OnViewResized() { }
 
         /// <summary>默认从包创建（真面板路径）；代码拼装面板覆写本方法。</summary>
         protected virtual GComponent CreateView()

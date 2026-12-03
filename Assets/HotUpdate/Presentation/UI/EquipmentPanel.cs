@@ -73,15 +73,9 @@ namespace AutoChess.Presentation
 
         protected override void OnViewCreated()
         {
-            // 空白命中区铺满：包内 n1 是 2200x1500 的空容器（纯命中区），按 GRoot 实际大小重铺，
-            // 防非 16:9 的 Game 视图右侧留出点不动的死区（LoadingPanel 同款口径）
+            ApplyBlankLayout();
             GComponent blank = (GComponent)View.GetChild("n1");
-            if (blank != null)
-            {
-                blank.SetXY(-100f, -100f);
-                blank.SetSize(GRoot.inst.width + 200f, GRoot.inst.height + 200f);
-                blank.onClick.Add(() => Close());
-            }
+            if (blank != null) blank.onClick.Add(() => Close());
 
             _optionBtns = new GButton[OptionCount];
             _optionIcons = new GLoader[OptionCount];
@@ -117,6 +111,20 @@ namespace AutoChess.Presentation
             _optionCoins = null;
             _selectedSlot = -1;
             _inventoryIndex = -1;
+        }
+
+        protected override void OnViewResized()
+        {
+            ApplyBlankLayout();
+        }
+
+        private void ApplyBlankLayout()
+        {
+            // 空白命中区按 GRoot 实际大小重铺；先尺寸后坐标，防 relations 覆盖刚写的 xy。
+            GComponent blank = (GComponent)View.GetChild("n1");
+            if (blank == null) return;
+            blank.SetSize(GRoot.inst.width + 200f, GRoot.inst.height + 200f);
+            blank.SetXY(-100f, -100f);
         }
 
         // ─────────────────────── 入口门禁（大件不弹面板的唯一真源） ───────────────────────

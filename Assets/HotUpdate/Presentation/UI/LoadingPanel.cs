@@ -26,13 +26,26 @@ namespace AutoChess.Presentation
 
         protected override void OnViewCreated()
         {
-            // View 本就在 (0,0)——露边不是没对齐，是 GRoot 比设计分辨率宽。
+            ApplyLayout();
+        }
+
+        protected override void OnViewResized()
+        {
+            ApplyLayout();
+        }
+
+        private void ApplyLayout()
+        {
             // 遮罩必须盖满：View/n1 拉到 GRoot 实际大小；n0 重新贴右下角。
-            View.SetXY(0f, 0f);
             View.SetSize(GRoot.inst.width, GRoot.inst.height);
+            View.SetXY(0f, 0f);
 
             GObject mask = View.GetChild("n1");
-            if (mask != null) mask.SetSize(GRoot.inst.width, GRoot.inst.height);
+            if (mask != null)
+            {
+                mask.SetSize(GRoot.inst.width, GRoot.inst.height);
+                mask.SetXY(0f, 0f);
+            }
 
             GObject anim = View.GetChild("n0");
             if (anim != null)

@@ -153,7 +153,7 @@ namespace AutoChess.Tests
                 if (s.Phase == GamePhase.Settlement) { Assert.IsTrue(s.StartPrep()); continue; }
                 Assert.AreEqual(GamePhase.Prep, s.Phase, "脚本只在备战期操作");
 
-                // 1) 捡光矿（晶矿门禁）
+                // 1) 捡光矿（晶矿不参与开战门禁，脚本仍每期清空——覆盖 PickOre 操作）
                 while (s.OresOnGround.Count > 0)
                 {
                     Assert.IsTrue(s.PickOre(s.OresOnGround[0].Id), "备战期捡矿");
@@ -196,24 +196,39 @@ namespace AutoChess.Tests
                     if (s.MoveOnBoard(s.PlayerBoard[idx].Id, new Pos(decider.NextInt(4), decider.NextInt(6)))) cov.Moves++;
                 }
 
-                // 8) 下场尝试（1/6 概率）
-                if (s.PlayerBoard.Count > 0 && decider.NextInt(6) == 0)
+                // 8) 下场尝试（1/6 概率；保留最后一名场上棋子——2026-12-03 门禁：棋盘无棋子不许开战）
+                if (s.PlayerBoard.Count > 1 && decider.NextInt(6) == 0)
                 {
                     int idx = decider.NextInt(s.PlayerBoard.Count);
                     if (s.TakeOffBoard(s.PlayerBoard[idx].Id)) cov.TakeDowns++;
                 }
 
-                // 9) 卖出尝试（1/6 概率；随机卖备战或场上）
+                // 9) 卖出尝试（1/6 概率；随机卖备战或场上——场上只卖"非最后一名"）
                 int roster = s.Bench.Count + s.PlayerBoard.Count;
                 if (roster > 0 && decider.NextInt(6) == 0)
                 {
                     int idx = decider.NextInt(roster);
-                    Unit u = idx < s.Bench.Count ? s.Bench[idx] : s.PlayerBoard[idx - s.Bench.Count];
-                    if (s.Sell(u.Id)) cov.Sells++;
+                    bool sellingBoard = idx >= s.Bench.Count;
+                    if (!sellingBoard || s.PlayerBoard.Count > 1)
+                    {
+                        Unit u = sellingBoard ? s.PlayerBoard[idx - s.Bench.Count] : s.Bench[idx];
+                        if (s.Sell(u.Id)) cov.Sells++;
+                    }
                 }
 
-                // 10) 开战（双门禁已被脚本消费）→ 驱动到分晓 → 排空回调结算
-                Assert.IsTrue(s.StartBattle(), $"R{s.Round} 开战应成功（脚本已消费双门禁）");
+                // 9.5) 门禁补位（2026-12-03：开战要求棋盘有棋子）——缺人则从备战席补上，席空则买一张。
+                //      决策器取值与两 Session 完全同步，确定性不受影响。
+                int refill = 0;
+                while (s.PlayerBoard.Count == 0 && refill++ < 8)
+                {
+                    if (s.Bench.Count == 0 && !s.Buy(decider.NextInt(ShopSystem.Slots)) && s.RefreshShop())
+                        s.Buy(decider.NextInt(ShopSystem.Slots));   // 钱不够/架空：先刷新再买（被拒也是序列的一部分）
+                    if (s.Bench.Count > 0 && s.PlaceOnBoard(s.Bench[0].Id, new Pos(0, 0))) cov.PlaceUps++;
+                }
+                Assert.Greater(s.PlayerBoard.Count, 0, "开战前棋盘必须有棋子");
+
+                // 10) 开战（门禁已被脚本消费）→ 驱动到分晓 → 排空回调结算
+                Assert.IsTrue(s.StartBattle(), $"R{s.Round} 开战应成功（脚本已消费门禁）");
                 if (s.Phase == GamePhase.Battle)
                 {
                     int tg = 0;

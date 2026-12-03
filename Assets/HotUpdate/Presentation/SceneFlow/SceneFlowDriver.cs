@@ -9,7 +9,8 @@ namespace AutoChess.Presentation
     /// 为什么跨场景存活：它生于 Bootstrap（移交瞬间），Single 模式加载会卸掉
     /// Bootstrap 的全部内容——不挂 DontDestroyOnLoad 就会在第一跳时陪葬。
     /// 4U1：FGUI 开始界面替换临时按钮（ClickStartGame 保留为统一入口）；
-    /// 4B2：Main 侧战台组合根 BattleRoot 接管，本驱动器自毁退场。</summary>
+    /// 4B2：Main 侧战台组合根 BattleRoot 接管；
+    /// 4U4：驱动器改为常驻（不再自毁）——支持「离开当前游戏 → 回开始界面 → 再开一局」闭环。</summary>
     public sealed class SceneFlowDriver : MonoBehaviour
     {
         private const string StartLocation = "Assets/Res/Scenes/Start";   // YooAsset 路径制，去扩展名
@@ -17,8 +18,21 @@ namespace AutoChess.Presentation
         private const string MainLocation = "Assets/Res/Scenes/Main";
         private const string MainScenePath = "Assets/Res/Scenes/Main.scene";
 
+        /// <summary>常驻单例（4U4：BattleRoot 的「离开游戏」经它回开始界面）。</summary>
+        public static SceneFlowDriver Instance { get; private set; }
+
         private bool _mainRequested;
         private string _envProbedPath;   // 已按天空盒重算过环境光探针的场景路径（见 Update 内注释）
+
+        private void Awake()
+        {
+            Instance = this;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
 
         private void Start()
         {
@@ -65,14 +79,24 @@ namespace AutoChess.Presentation
                 Debug.Log($"[SceneFlow] 场景激活，环境光探针按本场景天空盒重算: {path}");
             }
 
-            // 使命完成检测：Main 已成为活动场景 → 装配战台组合根（4B2 BattleRoot）后自毁退场
+            // 使命完成检测：Main 已成为活动场景 → 装配战台组合根（4B2 BattleRoot）。
+            // 4U4：驱动器不再自毁——本跳标记消费（_mainRequested 归零）后常驻，回开始界面可再开一局。
             if (_mainRequested && path == MainScenePath)
             {
                 var rootGo = new GameObject("BattleRoot");
                 rootGo.AddComponent<BattleRoot>();
-                Debug.Log("[SceneFlow] Main 战台已就位 → 装配 BattleRoot 组合根，场景流驱动器退场");
-                Destroy(gameObject);
+                _mainRequested = false;
+                Debug.Log("[SceneFlow] Main 战台已就位 → 装配 BattleRoot 组合根");
             }
+        }
+
+        /// <summary>离开当前游戏（4U4 设置面板「离开游戏」）：放弃本局、回开始界面重选（阶段4 口径）。
+        /// 面板清理归调用方（FGUI 的 Stage 跨场景存活，登记表必须先清再切场景）。</summary>
+        public void BackToStart()
+        {
+            _mainRequested = false;
+            Debug.Log("[SceneFlow] 离开当前游戏 → 请求加载 Start（开始界面）");
+            AssetService.LoadScene(StartLocation);
         }
     }
 }

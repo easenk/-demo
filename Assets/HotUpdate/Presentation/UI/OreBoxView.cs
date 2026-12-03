@@ -29,9 +29,11 @@ namespace AutoChess.Presentation
         private const float Gap = 10f;                 // 矿体横排间距
         private const float Margin = 14f;              // 晶矿区内边距
         private const float PopDuration = 0.25f;       // 冒出动画时长（墙钟——备战期 UI 动画不随战斗倍速）
+        private const float BurstScaleMult = 40f;      // 拾取爆开特效缩放（≈0.4 世界单位≈40 显示单位——比 T1 矿半圈，用户口径"不要太大"）
 
         private readonly Func<GameSession> _session;
         private readonly GameObject[] _templates;      // 下标 0=T1（BattleRoot 从 YooAsset 预载注入）
+        private readonly GameObject _burstTemplate;    // 4U4：拾取爆开特效预制体（光元素爆炸特效）
         private GComponent _orebox;
         private bool _warnedMissingTemplate;
 
@@ -42,11 +44,20 @@ namespace AutoChess.Presentation
         }
         private readonly List<Entry> _entries = new List<Entry>(8);
 
-        /// <summary>构造：session 现势源 + 三档预制体模板（下标 0=T1；缺档=跳过该矿并告警一次）。</summary>
-        public OreBoxView(Func<GameSession> session, GameObject[] templates)
+        /// <summary>4U4：拾取爆开（一次性特效——不进条目表，onUpdate 到点自毁）。</summary>
+        private sealed class Burst
+        {
+            public GoWrapper Wrapper;
+            public float SpawnedAt, Duration;
+        }
+        private readonly List<Burst> _bursts = new List<Burst>(4);
+
+        /// <summary>构造：session 现势源 + 三档预制体模板（下标 0=T1；缺档=跳过该矿并告警一次）+ 拾取爆开特效模板。</summary>
+        public OreBoxView(Func<GameSession> session, GameObject[] templates, GameObject burstTemplate)
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _templates = templates ?? throw new ArgumentNullException(nameof(templates));
+            _burstTemplate = burstTemplate;
         }
 
         /// <summary>调试观察口：当前晶矿区条目数。</summary>
@@ -60,10 +71,11 @@ namespace AutoChess.Presentation
             Refresh();
         }
 
-        /// <summary>摘下（HUD OnViewClosing 调）：清光全部条目（3D 物体与克隆材质一并销毁）。</summary>
+        /// <summary>摘下（HUD OnViewClosing 调）：清光全部条目与在途爆开特效（3D 物体与克隆材质一并销毁）。</summary>
         public void Detach()
         {
             ClearEntries();
+            ClearBursts();
             _orebox = null;
         }
 
@@ -147,7 +159,12 @@ namespace AutoChess.Presentation
             hit.DrawRect(diameter, diameter, 0, Color.clear, Color.clear);
             hit.SetXY(x, y);
             int oreId = ore.Id;
-            hit.onClick.Add(() => _session()?.PickOre(oreId));
+            float burstX = x + diameter * 0.5f, burstY = y + diameter * 0.5f;
+            hit.onClick.Add(() =>
+            {
+                // 4U4：捡矿成功即在原位播放爆开特效（矿被刷新清掉——爆开是独立展示对象，不受影响）
+                if (_session()?.PickOre(oreId) == true) SpawnBurst(burstX, burstY);
+            });
             _orebox.AddChild(hit);   // 后加=GObject 通道的顶层层级（点击判定在 3D 球之上）
 
             // 冒出动画（4U3 设计口径：进备战期从晶矿区冒出）：easeOutBack 弹一下——墙钟驱动
@@ -192,6 +209,82 @@ namespace AutoChess.Presentation
             const float c3 = c1 + 1f;
             float t = a - 1f;
             return 1f + c3 * t * t * t + c1 * t * t;
+        }
+
+        // ─────────────────── 4U4：拾取爆开特效（GoWrapper 入 FGUI，一次性自毁） ───────────────────
+
+        /// <summary>在晶矿区指定显示坐标播放拾取爆开特效：克隆材质（防污染战斗侧共享材质，粒子队列 3000 正是 UI 需要的，
+        /// 不还原队列）→ GoWrapper 入容器 → 按 BurstScaleMult 定显示尺寸 → onUpdate 计时到点自毁（多等 0.15 秒
+        /// 避开"在自身 Update 内移出显示列表"的遍历索引风险）。</summary>
+        private void SpawnBurst(float displayX, float displayY)
+        {
+            if (_burstTemplate == null || _orebox == null) return;
+
+            GameObject go = UnityEngine.Object.Instantiate(_burstTemplate);
+            go.name = "Ore_Burst";
+            var renderers = go.GetComponentsInChildren<Renderer>(true);
+
+            var wrapper = new GoWrapper();
+            wrapper.customCloneMaterials = backup => AssignClones(backup, renderers);
+            wrapper.SetWrapTarget(go, true);
+            (_orebox.displayObject as Container).AddChild(wrapper);
+            wrapper.SetPosition(displayX, displayY, 0f);
+            go.transform.localScale = Vector3.one * BurstScaleMult;
+
+            var burst = new Burst
+            {
+                Wrapper = wrapper,
+                SpawnedAt = Time.realtimeSinceStartup,
+                Duration = MeasureDuration(_burstTemplate),
+            };
+            _bursts.Add(burst);
+            wrapper.onUpdate += ctx =>
+            {
+                if (Time.realtimeSinceStartup - burst.SpawnedAt < burst.Duration + 0.15f) return;
+                _bursts.Remove(burst);
+                wrapper.Dispose();   // 连带销毁包裹物与克隆材质
+            };
+        }
+
+        private static void AssignClones(Dictionary<Material, Material> backup, Renderer[] renderers)
+        {
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+                Material[] mats = r.sharedMaterials;
+                bool changed = false;
+                for (int j = 0; j < mats.Length; j++)
+                {
+                    Material m = mats[j];
+                    if (m != null && backup.TryGetValue(m, out Material clone)) { mats[j] = clone; changed = true; }
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
+
+        /// <summary>特效时长（=池口径同款：发射时长+首尾粒子寿命，封顶 4.5 秒）。</summary>
+        private static float MeasureDuration(GameObject template)
+        {
+            float max = 0.4f;
+            var systems = template.GetComponentsInChildren<ParticleSystem>(true);
+            for (int i = 0; i < systems.Length; i++)
+            {
+                var ps = systems[i];
+                if (!ps.gameObject.activeSelf) continue;
+                var main = ps.main;
+                float d = Mathf.Max(main.startDelay.constantMax, main.startDelay.constant)
+                          + main.duration
+                          + Mathf.Max(main.startLifetime.constantMax, main.startLifetime.constant);
+                if (d > max) max = d;
+            }
+            return Mathf.Min(max + 0.25f, 4.5f);
+        }
+
+        private void ClearBursts()
+        {
+            for (int i = 0; i < _bursts.Count; i++) _bursts[i].Wrapper?.Dispose();
+            _bursts.Clear();
         }
 
         private void ClearEntries()

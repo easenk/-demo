@@ -149,8 +149,10 @@ namespace AutoChess.Game
         public IReadOnlyList<Unit> EnemyRoster => _enemyRoster;
         public CombatSystem Combat => _combat;                                  // 未开过战为 null
         public IReadOnlyList<SynergyInfo> Synergies => _synergy.LastSnapshot;   // 未重算过为 null
-        public IReadOnlyList<OreDrop> OresOnGround => _oresOnGround;           // 批次6：场上晶矿（StartBattle 门禁源；表现层做"捡完才能开战"引导与点击仲裁）
+        public IReadOnlyList<OreDrop> OresOnGround => _oresOnGround;           // 批次6：场上晶矿（可留到后续备战期拾取，不再拦截开战）
         public bool HasPolicyChoice => _policyCandidates.Count > 0;           // 批次7：有待选策略（StartBattle 门禁源）
+        /// <summary>当前是否允许开战：备战期 + 至少一名场上玩家棋子 + 无待选策略。晶矿不参与门禁。</summary>
+        public bool CanStartBattle => Phase == GamePhase.Prep && _playerBoard.Count > 0 && _policyCandidates.Count == 0;
         public IReadOnlyList<int> PolicyCandidates => _policyCandidates;       // 批次7：候选策略 Id（弹窗渲染用）
         public int LossShields => _lossShields;                                // 7c-1 免死金牌剩余次数（非 Boss 败免扣血）
         public IReadOnlyList<int> OwnedPolicyIds => _ownedPolicyIds;           // 批次7：已选策略 Id（战绩页画像字段之一，#19③）
@@ -196,17 +198,15 @@ namespace AutoChess.Game
         }
 
         /// <summary>
-        /// 开战：Prep → Battle（9.2 七步时间线）。门禁 = 非备战期 + 场上有未拾取晶矿（#17⑥）
-        /// + 有待选策略（#18⑥）——两个门禁都是纯拒绝四不动，必须捡完/选完才能开战。
+        /// 开战：Prep → Battle（9.2 七步时间线）。门禁 = 非备战期 + 棋盘无玩家棋子
+        /// + 有待选策略（#18⑥）——全部纯拒绝四不动；未拾取晶矿可留到后续备战期，不再拦截开战。
         /// 批次A（#23① 预演隔离）：battleBus 非空 = 战斗事件全走该独立总线、会话总线战斗期静默
         /// （防结果提前泄露 + 防跨线程污染）；null = 现状直传会话总线（既有调用点零改动）。
         /// </summary>
         public bool StartBattle(EventBus battleBus = null)
         {
-            // 1. 门禁：非备战期纯拒绝；场上有未拾取晶矿纯拒绝（#17⑥）；有待选策略纯拒绝（#18⑥）
-            if (Phase != GamePhase.Prep) return false;
-            if (_oresOnGround.Count > 0) return false;
-            if (_policyCandidates.Count > 0) return false;
+            // 1. 门禁与按钮置灰共用 CanStartBattle 唯一真源，避免表现层与逻辑层口径漂移。
+            if (!CanStartBattle) return false;
 
             // 1.5 预演隔离接线（#23①，批次A）：battleBus 非空时晶矿记账改听战斗总线——
             //     战斗期死亡只发往战斗总线（null 路径下记账仍在会话总线上听，零改动）；
