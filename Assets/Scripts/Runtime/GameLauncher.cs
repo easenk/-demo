@@ -13,7 +13,7 @@ namespace AutoChess.Runtime
     public sealed class GameLauncher : MonoBehaviour
     {
         [Header("启动链配置")]
-        [SerializeField] private string packageName = "DefaultPackage";
+        [SerializeField] private string packageName = "CorePackage";   // 2026-12-06 分包：首包 = CorePackage（常驻音频）
         [SerializeField] private string entryTypeName = "AutoChess.Presentation.HotUpdateEntry";
         [SerializeField] private string entryMethodName = "Run";
 
@@ -25,6 +25,12 @@ namespace AutoChess.Runtime
             yield return AssetService.InitializePackage(packageName);
             if (!AssetService.IsReady)
             { Debug.LogError("[GameLauncher] 资源系统未就绪，启动链终止"); yield break; }
+
+            // ── 第①.2幕：音频门面就位（批次4X，2026-12-07）──
+            // 常驻 bank（Master.strings/Master/UI/CoreMusic）随首包装好，开始 BGM 在这里起播；
+            // 之后跨场景/跨局都不停（EventInstance 由静态 AudioService 持有，切场景不参与）。
+            AudioService.LoadCoreBanks();
+            AudioService.PlayMusic(AudioService.BgmStart);
 
             // ── 第①.5幕：版本/资源检查位（骨架）──
             // 阶段4=EditorSimulate 直接放行；阶段6 Host 模式在此实装"查远端版本→比对→下载差异包→校验"。

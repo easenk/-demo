@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using AutoChess.Game;
+using AutoChess.Runtime;
 using UnityEngine;
 
 namespace AutoChess.Presentation
@@ -228,12 +229,16 @@ namespace AutoChess.Presentation
                 case PlannedNodeKind.Attack:
                     if (TryGet(n.UnitId, out UnitActor atk))
                         atk.PlayAttack(t, FaceTarget(atk, n.TargetId), false);
+                    // 批次4X：挥砍音（节流在 AudioService 内；群攻会连响，靠节流压住）
+                    AudioService.PlayBattleSfx(AudioService.SfxSwing);
                     _pendingSkill.Remove(n.UnitId);   // 出手者的新动作 = 施法块终结（受害者路由账本清位）
                     break;
 
                 case PlannedNodeKind.Cast:
                     if (TryGet(n.UnitId, out UnitActor caster))
                         caster.PlayAttack(t, FaceTarget(caster, n.TargetId), true);
+                    // 批次4X：施法音（目前素材只有一条「雷击」，所有施法共用——素材补齐后按 SkillId 分）
+                    AudioService.PlayBattleSfx(AudioService.SfxSkillCast);
                     // 施法块开账：本块内 Src=施法者的 Damage 到达时按技能表播受击者特效
                     // （块尾=清蓝/新动作，与规划器同一套终结探针——此处由 Attack/Cast 派发清位）
                     if (EffectVisualConfig.Skills.TryGetValue(n.SkillId, out var sv))
@@ -272,6 +277,10 @@ namespace AutoChess.Presentation
                     {
                         dead.PlayDeath(n.Start);   // 倒地起=致死包裹送达时刻（规划器排定）
                         DeadCount++;
+                        // 批次4X：倒地音按阵营分——我方=RoleDeath，敌方=MosterDeath。
+                        // 阵营判据 = 蓝上限（我方单位有蓝条，敌方 MaxMana=0，同血条显示口径）。
+                        bool isPlayer = _visuals.TryGetValue(n.UnitId, out var dv) && dv.MaxMana > 0;
+                        AudioService.PlayBattleSfx(isPlayer ? AudioService.SfxDeathRole : AudioService.SfxDeathMonster);
                     }
                     break;
 
@@ -446,6 +455,9 @@ namespace AutoChess.Presentation
         {
             if (_pendingSkill.TryGetValue(n.TargetId, out PendingSkillVisual pending))
             {
+                // 批次4X：技能伤害命中音（当前只有物理/魔法两条可用素材，技能归魔法系）
+                AudioService.PlayBattleSfx(AudioService.SfxHitMagic);
+
                 // 施法块受害者：技能专属受击特效（震荡波）+ 首受击者附加（淬毒毒雾）
                 if (!string.IsNullOrEmpty(pending.Visual.VictimEffectPath))
                     SpawnEffectAt(pending.Visual.VictimEffectPath, victim.Position, 0f, t, _player.Rate);
@@ -459,7 +471,12 @@ namespace AutoChess.Presentation
             }
             // 通用命中反馈：按施放者棋子分系（术士=魔法紫电 / 其余与无棋子来源=物理枪械）
             int charId = _charIdByUnit != null && _charIdByUnit.TryGetValue(n.TargetId, out int cid) ? cid : 0;
-            string path = EffectVisualConfig.IsMagicChar(charId)
+            bool magic = EffectVisualConfig.IsMagicChar(charId);
+
+            // 批次4X：命中音与特效同源分系（魔法=闪电命中 / 其余=物理命中）
+            AudioService.PlayBattleSfx(magic ? AudioService.SfxHitMagic : AudioService.SfxHitPhysical);
+
+            string path = magic
                 ? EffectVisualConfig.MagicImpactPath
                 : EffectVisualConfig.PhysicalImpactPath;
             SpawnEffectAt(path, victim.Position, 0f, t, _player.Rate);

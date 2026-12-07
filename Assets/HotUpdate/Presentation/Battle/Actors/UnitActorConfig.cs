@@ -193,7 +193,7 @@ namespace AutoChess.Presentation
             {
                 map[charId] = new UnitVisualDef
                 {
-                    ClipSetPath = $"Assets/Res/Art/UnitActorClips/Role_{charId}",
+                    ClipSetPath = $"Assets/Res/Battle/Art/UnitActorClips/Role_{charId}",
                     SizeMultiplier = size,
                     SourceFacesRight = true,    // 角色组素材本体朝右（2026-11-14 真台实测）
                     OffsetX = ox, OffsetY = oy, OffsetZ = oz,
@@ -226,7 +226,7 @@ namespace AutoChess.Presentation
             {
                 map[EnemyKeyBase + (int)id] = new UnitVisualDef
                 {
-                    ClipSetPath = $"Assets/Res/Art/UnitActorClips/Enemy_{(int)id - 1}",
+                    ClipSetPath = $"Assets/Res/Battle/Art/UnitActorClips/Enemy_{(int)id - 1}",
                     SizeMultiplier = size,
                     SourceFacesRight = facesRight,
                     OffsetX = ox, OffsetY = oy, OffsetZ = oz,

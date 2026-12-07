@@ -26,6 +26,10 @@ namespace AutoChess.Presentation
 
         protected override void OnViewCreated()
         {
+            // 遮罩必须盖在所有面板之上：策略三选一/结算/设置 = 90、战斗操作条 = 60、信息卡 = 50。
+            // 漏这一行时本面板停在默认层级 0——奖励关胜后「弹策略 → 点结算 → 转场」的遮罩
+            // 被策略层压在最底下（真台抓回）。层级由遮罩自己声明，不靠调用方记得。
+            View.sortingOrder = 100;
             ApplyLayout();
         }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using AutoChess.Game;
@@ -81,8 +82,13 @@ namespace AutoChess.Presentation
         /// <summary>4E：最近一次开闸原因（未开过=空串；正常=OpenAllClear）。</summary>
         public string DebugGateReason => _gateReason;
 
-        private void Start()
+        private IEnumerator Start()
         {
+            // 2026-12-06 分包：战斗包懒加载——正常链路 SceneFlowDriver 进 Main 前已 EnsurePackage；
+            // 直开 Main 的开发流程在此兜底（编辑器模拟模式下也能自足跑起来）。
+            if (!AutoChess.Runtime.AssetService.IsPackageReady(AutoChess.Runtime.ScenePackages.Battle))
+                yield return AutoChess.Runtime.AssetService.EnsurePackage(AutoChess.Runtime.ScenePackages.Battle);
+
             var playerGo = new GameObject("TimelinePlayer");
             playerGo.transform.SetParent(transform, false);
             _player = playerGo.AddComponent<TimelinePlayer>();
@@ -101,8 +107,12 @@ namespace AutoChess.Presentation
             UiRoot.Init();
             UiRoot.RefreshCameraStack();   // 直开 Main 的开发流程兜底（正常链路 SceneFlowDriver 已在场景激活时挂过）
 
+            // 2026-12-06 分包：FGUI 真包装载从 HotUpdateEntry 移到这里（战斗 UI 属 BattlePackage，
+            // 包已就绪才装；漏这步 = CreateObject 拿 null，4U1 首个真面板实抓过的坑）。
+            UiPackageLoader.Load(UiCatalog.PackageLocation);
+
             // 4U1→4U3：会话先立（真面板经 provider 拿会话——重开一局自动跟随新会话），再登记真面板
-            //（备战主面板 PrepHudPanel + 商店弹层 ShopPanel + 升级页 EquipmentPanel + 转场加载面板，Package1 真包）；
+            //（备战主面板 PrepHudPanel + 商店弹层 ShopPanel + 升级页 EquipmentPanel + 转场加载面板，BattlePackage 真包）；
             // 4U2 装备备战期场上 3D 表示（PrepBoardView）与场景交互控制器（BoardInteractionController）；
             // 4U3 视角双姿态（用户拍板：进入游戏/备战期=棋盘正上方顶视，战斗期=斜视角）+ 头顶信息卡。
             NewRun();
@@ -142,6 +152,18 @@ namespace AutoChess.Presentation
             hud.SetBoardRefs(_boardCards.CardAt, _boardCards.DropCell);
             _boardCards.SetProbes(hud.IsPointerOverBench, hud.IsPointerOverTrash, hud.SetTrashVisible);
             _hud = hud;   // 战斗期视觉切换（开战隐藏备战组/转场恢复）用
+
+            // 批次4X（2026-12-07）：进入战台即备战期 → 播「轻松BGM」。
+            AudioService.PlayMusic(AudioService.BgmPrep);
+        }
+
+        /// <summary>当前回合是否 Boss 关（BGM 选曲用；表是唯一真源）。</summary>
+        private bool IsBossRound()
+        {
+            if (_session == null) return false;
+            var rounds = GameTables.Default.Rounds;
+            if (rounds == null || _session.Round < 1 || _session.Round > rounds.Count) return false;
+            return rounds.Get(_session.Round).Type == RoundType.Boss;
         }
 
         /// <summary>4U2：进备战时清上一场战斗演员（空 BeginBattle——秒胜链同款清台路径）。
@@ -160,7 +182,7 @@ namespace AutoChess.Presentation
             for (int charId = 1; charId <= 18; charId++) LoadClipSet(charId);
             for (int enemy = 1; enemy <= 12; enemy++) LoadClipSet(UnitActorConfig.EnemyKeyBase + enemy);
 
-            _billboardMat = AssetService.LoadAsset("Assets/Res/Art/UnitActorClips/M_Billboard") as Material;
+            _billboardMat = AssetService.LoadAsset("Assets/Res/Battle/Art/UnitActorClips/M_Billboard") as Material;
             if (_billboardMat == null)
                 Log("立牌材质缺失：Res/Art/UnitActorClips/M_Billboard——先跑菜单「工具/表现层序列帧烘焙」（会自动补建）");
 
@@ -176,8 +198,8 @@ namespace AutoChess.Presentation
             string[] oreNames = { "OreOrb_T1_White", "OreOrb_T2_Blue", "OreOrb_T3_Gold" };
             for (int i = 0; i < oreNames.Length; i++)
             {
-                var prefab = AssetService.LoadAsset("Assets/Res/Art/Ore/" + oreNames[i]) as GameObject;
-                if (prefab == null) Log($"矿预制体缺失：Assets/Res/Art/Ore/{oreNames[i]}");
+                var prefab = AssetService.LoadAsset("Assets/Res/Battle/Art/Ore/" + oreNames[i]) as GameObject;
+                if (prefab == null) Log($"矿预制体缺失：Assets/Res/Battle/Art/Ore/{oreNames[i]}");
                 _oreOrbPrefabs[i] = prefab;
             }
 
@@ -370,6 +392,9 @@ namespace AutoChess.Presentation
             _boardCards.Clear();   // 4U3：开战让位——场上按钮卡退场，战斗画面归 UnitActorView（BeginBattle 另建）
             UiRoot.Panels.Open(PanelId.Battle);   // 4U4：战斗操作条（慢放/暂停/快进）——开闸时退场
 
+            // 批次4X（2026-12-07 用户口径）：Boss 关播「Boss战斗BGM」，其余关卡播「普通战斗BGM」。
+            AudioService.PlayMusic(IsBossRound() ? AudioService.BgmBoss : AudioService.BgmBattle);
+
             // 撮合+解析（主线程、预演启动前——#23① 纪律的另一半：之后的预演期间不碰会话）
             Dictionary<int, ResolvedUnitVisual> visuals = BuildVisuals();
 
@@ -488,6 +513,10 @@ namespace AutoChess.Presentation
                 won = _lastWon;
                 bool ok = _session.SettleBattle();
                 settled = ok;
+
+                // 批次4X（2026-12-07）：胜负音效——结算成立才播（拒绝路径不响）。
+                if (ok) AudioService.PlayBattleSfx(won ? AudioService.SfxRoundWin : AudioService.SfxRoundLose);
+
                 Log(ok
                     ? $"R{settledRound} 结算完成（{_gateReason}）：{(won ? "胜" : "败")} → {_session.Phase}"
                     : "结算被拒");
@@ -579,6 +608,10 @@ namespace AutoChess.Presentation
             {
                 UiRoot.Panels.Open(PanelId.Loading);
                 await Task.Delay(350);
+
+                // 批次4X（2026-12-07）：回备战 = 轻松BGM（用户口径：备战期播「轻松BGM」）。
+                AudioService.PlayMusic(AudioService.BgmPrep);
+
                 ClearBattleStage();          // 战斗演员退场（空 BeginBattle——秒胜链同款清台路径）
                 _boardCards?.Rebuild();      // 按钮卡恢复（结算期即见；进 Prep 事件不会重建——转场是唯一入口）
                 _hud?.SetPhaseVisual(true);  // 备战组归来（底图/棋盘/备战席/背包/晶矿区）

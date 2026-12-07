@@ -12,11 +12,11 @@ namespace AutoChess.Presentation
     /// </summary>
     public static class UiCatalog
     {
-        public const string PackageName = "Package1";
+        public const string PackageName = "BattlePackage";
 
-        /// <summary>包的 YooAsset 定位（描述符 = 本定位 + "_fui.bytes" = Assets/Res/UI/Package1_fui.bytes；
-        /// 图集等资源按裸名拼回同目录）。HotUpdateEntry 装配 UiRoot 后即 Load——包常驻整局。</summary>
-        public const string PackageLocation = "Assets/Res/UI/" + PackageName;
+        /// <summary>包的 YooAsset 定位（描述符 = 本定位 + "_fui.bytes" = Assets/Res/Battle/UI/BattlePackage_fui.bytes；
+        /// 图集等资源按裸名拼回同目录）。战斗包就绪后由 BattleRoot 装配时 Load——包常驻整局。</summary>
+        public const string PackageLocation = "Assets/Res/Battle/UI/" + PackageName;
 
         private static readonly Dictionary<int, string> PortraitUrls = new Dictionary<int, string>(18);
         private static readonly Dictionary<int, string> EquipmentIconUrls = new Dictionary<int, string>(16);

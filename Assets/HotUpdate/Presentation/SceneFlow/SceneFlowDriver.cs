@@ -1,3 +1,4 @@
+using System.Collections;
 using AutoChess.Runtime;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -10,13 +11,13 @@ namespace AutoChess.Presentation
     /// Bootstrap 的全部内容——不挂 DontDestroyOnLoad 就会在第一跳时陪葬。
     /// 4U1：FGUI 开始界面替换临时按钮（ClickStartGame 保留为统一入口）；
     /// 4B2：Main 侧战台组合根 BattleRoot 接管；
-    /// 4U4：驱动器改为常驻（不再自毁）——支持「离开当前游戏 → 回开始界面 → 再开一局」闭环。</summary>
+    /// 4U4：驱动器改为常驻（不再自毁）——支持「离开当前游戏 → 回开始界面 → 再开一局」闭环。
+    /// 2026-12-06 分包：每次跳转前先 EnsurePackage 目标包（StartPackage / BattlePackage），
+    /// 首包 CorePackage 之外的两包按生命周期懒加载——场景只在"自己的包"清单里能解析。</summary>
     public sealed class SceneFlowDriver : MonoBehaviour
     {
-        private const string StartLocation = "Assets/Res/Scenes/Start";   // YooAsset 路径制，去扩展名
-        private const string StartScenePath = "Assets/Res/Scenes/Start.scene";
-        private const string MainLocation = "Assets/Res/Scenes/Main";
-        private const string MainScenePath = "Assets/Res/Scenes/Main.scene";
+        private const string StartScenePath = ScenePackages.StartSceneLocation + ".scene";
+        private const string MainScenePath = ScenePackages.MainSceneLocation + ".scene";
 
         /// <summary>常驻单例（4U4：BattleRoot 的「离开游戏」经它回开始界面）。</summary>
         public static SceneFlowDriver Instance { get; private set; }
@@ -34,13 +35,21 @@ namespace AutoChess.Presentation
             if (Instance == this) Instance = null;
         }
 
-        private void Start()
+        private IEnumerator Start()
         {
             _envProbedPath = SceneManager.GetActiveScene().path;   // 当前=Bootstrap，编辑器已算好探针，跳过
 
+            // 第一跳前确保开始包就绪（首包只含常驻资源；开始界面资源到这一跳才装）
+            yield return AssetService.EnsurePackage(ScenePackages.Start);
+            if (!AssetService.IsPackageReady(ScenePackages.Start))
+            {
+                Debug.LogError("[SceneFlow] 开始包初始化失败，场景流停在 Bootstrap");
+                yield break;
+            }
+
             // 第一跳：Bootstrap → Start（开始界面场景）
-            AssetService.LoadScene(StartLocation);
-            Debug.Log($"[SceneFlow] 场景流启动 → 请求加载 Start: {StartLocation}");
+            AssetService.LoadScene(ScenePackages.Start, ScenePackages.StartSceneLocation);
+            Debug.Log($"[SceneFlow] 场景流启动 → 请求加载 Start: {ScenePackages.StartSceneLocation}（包={ScenePackages.Start}）");
         }
 
         private void OnGUI()
@@ -59,8 +68,27 @@ namespace AutoChess.Presentation
         {
             if (_mainRequested) return;
             _mainRequested = true;
+            StartCoroutine(EnterBattleFlow());
+        }
+
+        /// <summary>第二跳：确保战斗包就绪 → Start → Main（战台）。</summary>
+        private IEnumerator EnterBattleFlow()
+        {
+            yield return AssetService.EnsurePackage(ScenePackages.Battle);
+            if (!AssetService.IsPackageReady(ScenePackages.Battle))
+            {
+                Debug.LogError("[SceneFlow] 战斗包初始化失败，取消进入战台");
+                _mainRequested = false;
+                yield break;
+            }
+
             Debug.Log("[SceneFlow] 开始游戏 → 请求加载 Main（战台）");
-            AssetService.LoadScene(MainLocation);   // 第二跳：Start → Main
+
+            // 批次4X（2026-12-07）：战斗音效 bank 随战斗包装好（Battle/Flow/BattleMusic）——
+            // 必须在进战台前装完，否则开战第一声（挥砍/命中）会因为 bank 没就位而静默。
+            AudioService.LoadBattleBanks();
+
+            AssetService.LoadScene(ScenePackages.Battle, ScenePackages.MainSceneLocation);   // 第二跳：Start → Main
         }
 
         private void Update()
@@ -95,8 +123,23 @@ namespace AutoChess.Presentation
         public void BackToStart()
         {
             _mainRequested = false;
+            StartCoroutine(BackToStartFlow());
+        }
+
+        private IEnumerator BackToStartFlow()
+        {
+            yield return AssetService.EnsurePackage(ScenePackages.Start);
+            if (!AssetService.IsPackageReady(ScenePackages.Start))
+            {
+                Debug.LogError("[SceneFlow] 开始包不可用，无法返回开始界面");
+                yield break;
+            }
             Debug.Log("[SceneFlow] 离开当前游戏 → 请求加载 Start（开始界面）");
-            AssetService.LoadScene(StartLocation);
+
+            // 批次4X（用户 2026-12-07 明确要求）：从战斗场景回开始界面时，重新播放「开始加载BGM」。
+            AudioService.PlayMusic(AudioService.BgmStart);
+
+            AssetService.LoadScene(ScenePackages.Start, ScenePackages.StartSceneLocation);
         }
     }
 }

@@ -6,7 +6,7 @@ using FairyGUI;
 namespace AutoChess.Presentation
 {
     /// <summary>
-    /// 商店弹层（批次4U1，PanelId.Shop）：绑定 FGUI 包 Package1 的 ShopPanel 组件。
+    /// 商店弹层（批次4U1，PanelId.Shop）：绑定 FGUI 包 BattlePackage 的 ShopPanel 组件。
     /// 开合动画 = 作者设计的控制器协议（2026-11-19 补充拍板）：
     ///  · 控制器 panelState 两页——close = 商品区(n1)整体置于组件画布外（y=-520），
     ///    open = 滑回画布内（y=0）；过渡 t1/t2（各 0.2s）挂在页切换上，代码只翻

@@ -1,4 +1,5 @@
 using System;
+using AutoChess.Runtime;
 using FairyGUI;
 
 namespace AutoChess.Presentation
@@ -31,6 +32,12 @@ namespace AutoChess.Presentation
             GRoot.inst.AddChild(View);
             FitViewToRoot();
             GRoot.inst.onSizeChanged.Add(OnRootSizeChanged);
+
+            // 批次4X（2026-12-07）：统一按钮点击音。FGUI 的点击是 Stage 沿显示树冒泡
+            // （Stage.BubbleEvent("onClick")），挂在面板根即可收全面板内所有控件点击——
+            // 动态生成的卡/商店格/棋盘格自动覆盖，不需要逐个按钮挂（挂了会重复响）。
+            View.onClick.Add(PlayClickSfx);
+
             OnViewCreated();
         }
 
@@ -70,6 +77,12 @@ namespace AutoChess.Presentation
             if (PackageName == null || ComponentName == null)
                 throw new InvalidOperationException($"面板 {Id} 未设 PackageName/ComponentName，也未覆写 CreateView");
             return UIPackage.CreateObject(PackageName, ComponentName) as GComponent;
+        }
+
+        /// <summary>面板根收到冒泡点击 → 播统一 UI 点击音（节流在 AudioService 内）。</summary>
+        private static void PlayClickSfx()
+        {
+            AudioService.PlayUiSfx(AudioService.SfxButtonClick);
         }
 
         protected virtual void OnViewCreated() { }

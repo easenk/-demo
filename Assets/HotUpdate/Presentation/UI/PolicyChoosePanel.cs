@@ -5,7 +5,7 @@ using FairyGUI;
 namespace AutoChess.Presentation
 {
     /// <summary>
-    /// 策略三选一弹层（4U3 收官，2026-11-29 用户拍板）：绑定 Package1 的 PolicyChoosePanel 组件——
+    /// 策略三选一弹层（4U3 收官，2026-11-29 用户拍板）：绑定 BattlePackage 的 PolicyChoosePanel 组件——
     /// 全屏 1920x1080（自带 bk 全屏底 + n3 大底图，背景吞点击——天然满足「只有点三个按钮之一面板才消失」），
     /// 三个 policy1/2/3 按钮（GButton 420x460）各含 title（策略名）/ content（策略具体内容）两个文本。
     /// 生命周期：HUD 收 PolicyOfferedEvent → Panels.Open(PolicyChoose) → 本类 OnViewCreated 拉会话现势

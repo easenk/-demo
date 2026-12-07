@@ -106,7 +106,7 @@ namespace AutoChess.Tests
             void AssertValidDef(UnitVisualDef def, string label)
             {
                 Assert.IsNotNull(def, $"{label} 必须有视觉定义");
-                Assert.IsTrue(def.ClipSetPath.StartsWith("Assets/Res/Art/UnitActorClips/", StringComparison.Ordinal),
+                Assert.IsTrue(def.ClipSetPath.StartsWith("Assets/Res/Battle/Art/UnitActorClips/", StringComparison.Ordinal),
                     $"{label} SO 路径必须落在烘焙目录");
                 Assert.Greater(def.SizeMultiplier, 0f, $"{label} 体型倍率必须为正");
                 Assert.GreaterOrEqual(def.AttackHitPercent, 0f, $"{label} 命中帧百分比下界");

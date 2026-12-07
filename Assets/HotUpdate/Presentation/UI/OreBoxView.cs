@@ -162,6 +162,9 @@ namespace AutoChess.Presentation
             float burstX = x + diameter * 0.5f, burstY = y + diameter * 0.5f;
             hit.onClick.Add(() =>
             {
+                // 批次4X：晶矿点击音（先响后判——点到就响，与手感一致）
+                AutoChess.Runtime.AudioService.PlayUiSfx(AutoChess.Runtime.AudioService.SfxOreClick);
+
                 // 4U4：捡矿成功即在原位播放爆开特效（矿被刷新清掉——爆开是独立展示对象，不受影响）
                 if (_session()?.PickOre(oreId) == true) SpawnBurst(burstX, burstY);
             });

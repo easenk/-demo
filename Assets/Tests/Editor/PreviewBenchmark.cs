@@ -26,7 +26,7 @@ namespace AutoChess.Tests
     ///
     /// 手机推演（#23①）：真机数字等设备实测；先按保守系数 ×5 / ×10 推演。
     /// 冒烟（2 局）在 PreviewTests；全量默认 71 局 × 14 场 ≈ 千场走菜单——不进常规套件。
-    /// 报告写到工程根 预演基准报告.md（Assets 之外，不产生 .meta、不入 Unity 导入；
+    /// 报告写到工程根「报告/预演基准报告.md」（Assets 之外，不产生 .meta、不入 Unity 导入；
     /// 重跑覆盖前先存档旧版——7a 惯例）。
     /// </summary>
     public static class PreviewBenchmark
@@ -181,7 +181,8 @@ namespace AutoChess.Tests
             sw.Stop();
 
             string report = BuildReport(all, sessions, seedBase, sw.Elapsed);
-            string path = Path.Combine(Application.dataPath, "..", "预演基准报告.md");
+            string path = Path.Combine(Application.dataPath, "..", "报告", "预演基准报告.md");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, report, new UTF8Encoding(false));
             UnityEngine.Debug.Log($"[预演基准] 报告已写出：{path}（{sw.Elapsed.TotalSeconds:F1}s）");
             return path;

@@ -7,7 +7,7 @@ using UnityEngine;
 namespace AutoChess.Presentation
 {
     /// <summary>
-    /// 备战主面板（批次4U1 建、4U3 loader 制大改）：绑定 FGUI 包 Package1 的 PrepPanel 组件——
+    /// 备战主面板（批次4U1 建、4U3 loader 制大改）：绑定 FGUI 包 BattlePackage 的 PrepPanel 组件——
     /// 金币（shopBtn 内 titile 文本）/ 血量（n30 = Health 组件实例）/ 等级·经验·买经验价格（expBtn）/
     /// 经验填充条（expBar 垂直填充）/ 回合节点条（nodeScroll 内 Node1~Node14 装载器）/
     /// 羁绊侧栏（syScroll 六行：计数 + 档位变色）/ 备战席 9 卡（preBench 内 role1~role9）/

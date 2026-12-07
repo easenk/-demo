@@ -19,10 +19,9 @@ namespace AutoChess.Presentation
             // Stage 自带 DontDestroyOnLoad，UI 穿过三段场景全程存活
             UiRoot.Init();
 
-            // 批次4U1：真包加载首验——Package1 经 UiPackageLoader（YooAsset 生产路径，编辑器模拟与真机同一代码）
-            // 入货；包常驻会话（Stage 同款生存策略，场景切换不卸载）。真包加载漏了这步 =
-            // CreateObject 拿 null（DevStub 纯代码拼装暴露不了的坑，4U1 首个真面板实抓）。
-            UiPackageLoader.Load(UiCatalog.PackageLocation);
+            // 2026-12-06 分包：FGUI 真包（BattlePackage）改由 BattleRoot 在战斗包就绪后装载——
+            // 启动阶段只初始化首包 CorePackage（常驻资源），开始界面/战斗资源按生命周期懒加载。
+            //（真包加载漏了会让 CreateObject 拿 null，4U1 首个真面板实抓；落点见 BattleRoot.Start。）
 
             // 三段场景流（P4-4）：Bootstrap 已卸任，驱动器接管后续两跳
             var flowGo = new GameObject("SceneFlow");

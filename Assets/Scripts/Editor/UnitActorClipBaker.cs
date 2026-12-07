@@ -19,15 +19,15 @@ namespace AutoChess.EditorTools
     ///   Projectile/FX 全部排除——受击走程序闪色是 #23 已定口径，其余无战斗语义）；
     /// · 素材缺口代用（2026-11-06 拍板 v1 凑合）：缺攻击 → Hit（次选 Walk/Idle）、缺移动 → Idle、
     ///   缺待机 → Walk——代用一律在烘焙报告里标记，4F 打磨期换真素材后重烘即可；
-    /// · 烘焙报告 = 工程根「素材烘焙报告.md」：逐单位动作选型/帧数/帧率 + 守约纪律核查表
+    /// · 烘焙报告 = 工程根「报告/素材烘焙报告.md」：逐单位动作选型/帧数/帧率 + 守约纪律核查表
     ///   （原始攻击时长 vs 攻隔、截窗预览——#23⑥ 的验收数据）。
     /// </summary>
     public static class UnitActorClipBaker
     {
-        private const string ClipSetDir = "Assets/Res/Art/UnitActorClips";
-        private const string MainRoleDir = "Assets/Res/Art/MainRole";
-        private const string MonsterDir = "Assets/Res/Art/Monster";
-        private const string ReportFile = "素材烘焙报告.md";
+        private const string ClipSetDir = "Assets/Res/Battle/Art/UnitActorClips";
+        private const string MainRoleDir = "Assets/Res/Battle/Art/MainRole";
+        private const string MonsterDir = "Assets/Res/Battle/Art/Monster";
+        private const string ReportFile = "报告/素材烘焙报告.md";
 
         [MenuItem("工具/表现层序列帧烘焙")]
         public static void Bake()
@@ -83,6 +83,7 @@ namespace AutoChess.EditorTools
             sb.AppendLine(problems.Count == 0 ? "无" : string.Join(Environment.NewLine, problems));
 
             string reportPath = Path.Combine(Directory.GetParent(Application.dataPath).FullName, ReportFile);
+            Directory.CreateDirectory(Path.GetDirectoryName(reportPath));
             File.WriteAllText(reportPath, sb.ToString(), Encoding.UTF8);
             Debug.Log($"[烘焙] 完成：{baked} 个 SO 已落盘 {ClipSetDir}/，报告 → {ReportFile}");
         }

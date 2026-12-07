@@ -2,7 +2,8 @@
     "name": "AutoChess.Runtime",
     "rootNamespace": "AutoChess.Runtime",
     "references": [
-        "GUID:e34a5702dd353724aa315fb8011f08c3"
+        "GUID:e34a5702dd353724aa315fb8011f08c3",
+        "FMODUnity"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

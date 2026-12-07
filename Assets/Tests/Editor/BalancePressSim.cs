@@ -26,7 +26,7 @@ namespace AutoChess.Tests
     ///
     /// 冒烟回归（10 局 × 2 流派 + 确定性复核）在 BalancePressTests，进常规套件；
     /// 全量基线（默认每流派 1000 局）走菜单或 RunBaselineAsync——不进常规套件（耗时约 1 分钟）。
-    /// 报告写到工程根 平衡压测报告.md（Assets 之外，不产生 .meta、不入 Unity 导入）。
+    /// 报告写到工程根「报告/平衡压测报告.md」（Assets 之外，不产生 .meta、不入 Unity 导入）。
     /// </summary>
     public static class BalancePressSim
     {
@@ -375,7 +375,8 @@ namespace AutoChess.Tests
             sw.Stop();
 
             string report = BuildReport(low, rush, perFaction, seedBase, sw.Elapsed);
-            string path = Path.Combine(Application.dataPath, "..", "平衡压测报告.md");
+            string path = Path.Combine(Application.dataPath, "..", "报告", "平衡压测报告.md");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, report, new UTF8Encoding(false));
             UnityEngine.Debug.Log($"[平衡压测] 基线报告已写出：{path}（{sw.Elapsed.TotalSeconds:F1}s）");
             return path;

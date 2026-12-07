@@ -14,10 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   ShowPackageView: 1
   ShowEditorAlias: 0
-  UniqueBundleName: 0
+  UniqueBundleName: 1
   Packages:
-  - PackageName: DefaultPackage
-    PackageDesc: 
+  - PackageName: StartPackage
+    PackageDesc: "\u5F00\u59CB\u754C\u9762\uFF1A\u573A\u666F\u4E0E\u7D20\u6750"
     EnableAddressable: 0
     SupportExtensionless: 1
     LocationToLower: 0
@@ -25,13 +25,66 @@ MonoBehaviour:
     AutoCollectShaders: 0
     IgnoreRuleName: IgnoreAnimatorControllerRule
     Groups:
-    - GroupName: ResAssets
-      GroupDesc: 
+    - GroupName: StartAssets
+      GroupDesc: "\u5F00\u59CB\u754C\u9762\u8D44\u4EA7"
       AssetTags: 
       ActiveRuleName: EnableGroup
       Collectors:
-      - CollectPath: Assets/Res
-        CollectorGUID: 2b1b9bdbef1aa5b42849958b49efbcca
+      - CollectPath: Assets/Res/Start
+        CollectorGUID: 7ae2e9b1da61ca94aa74a759bbf8645f
+        CollectorType: 0
+        AddressRuleName: AddressByFileName
+        PackRuleName: PackDirectory
+        FilterRuleName: CollectAll
+        AssetTags: 
+        UserData: 
+  - PackageName: BattlePackage
+    PackageDesc: "\u6218\u6597\uFF1A\u6218\u53F0\u573A\u666F / \u7F8E\u672F / \u6218\u6597
+      UI"
+    EnableAddressable: 0
+    SupportExtensionless: 1
+    LocationToLower: 0
+    IncludeAssetGUID: 0
+    AutoCollectShaders: 0
+    IgnoreRuleName: IgnoreAnimatorControllerRule
+    Groups:
+    - GroupName: BattleAssets
+      GroupDesc: "\u6218\u6597\u8D44\u4EA7"
+      AssetTags: 
+      ActiveRuleName: EnableGroup
+      Collectors:
+      - CollectPath: Assets/Res/Battle
+        CollectorGUID: 6c75eb4f8d375df45a35a37a9a95e369
+        CollectorType: 0
+        AddressRuleName: AddressByFileName
+        PackRuleName: PackDirectory
+        FilterRuleName: CollectAll
+        AssetTags: 
+        UserData: 
+      - CollectPath: Assets/Res/AudioBattle
+        CollectorGUID: cba5b26aea893dd41bc49f7067e5ef88
+        CollectorType: 0
+        AddressRuleName: AddressByFileName
+        PackRuleName: PackDirectory
+        FilterRuleName: CollectAll
+        AssetTags: 
+        UserData: 
+  - PackageName: CorePackage
+    PackageDesc: "\u5E38\u9A7B\u8D44\u6E90\u6253\u5305"
+    EnableAddressable: 0
+    SupportExtensionless: 1
+    LocationToLower: 0
+    IncludeAssetGUID: 0
+    AutoCollectShaders: 0
+    IgnoreRuleName: IgnoreAnimatorControllerRule
+    Groups:
+    - GroupName: AudioCoreRaw
+      GroupDesc: Master/UI/CoreMusic
+      AssetTags: 
+      ActiveRuleName: EnableGroup
+      Collectors:
+      - CollectPath: Assets/Res/AudioCore
+        CollectorGUID: 5a49ca22dfc946c48a66fe9a98c142ba
         CollectorType: 0
         AddressRuleName: AddressByFileName
         PackRuleName: PackDirectory

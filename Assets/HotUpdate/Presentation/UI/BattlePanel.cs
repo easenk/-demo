@@ -27,7 +27,13 @@ namespace AutoChess.Presentation
         protected override void OnViewCreated()
         {
             View.sortingOrder = 60;      // 战斗画面上层（低于信息卡 50？不——60 已在信息卡之上；战斗期信息卡不可达）
-            View.touchable = false;      // 三键之外不吃点击（无全屏底）
+
+            // 「三键之外不吃点击」的正确开关是 opaque，不是 touchable：
+            // opaque=false 只让根节点在「子件未命中」时不兜底（空区穿透）；
+            // touchable=false 会写进 displayObject.touchable，而 DisplayObject.InternalHitTest 在
+            // forTouch 且 !_touchable 时【整棵子树直接返回 null】——三个按钮也会一起失灵。
+            View.opaque = false;
+            View.touchable = true;
 
             var slow = (GButton)View.GetChild("slowBtn");
             if (slow != null) slow.onClick.Add(() => _onSlow());

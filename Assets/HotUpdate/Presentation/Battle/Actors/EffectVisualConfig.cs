@@ -51,42 +51,42 @@ namespace AutoChess.Presentation
     public static class EffectVisualConfig
     {
         // ── 普攻弹体（来源1：Hovl Toon Projectiles 2）──
-        private const string Trident = "Assets/Res/Art/特效/普攻弹体/素材来源1/紫色三叉戟弹体.prefab";
-        private const string RedBullet = "Assets/Res/Art/特效/普攻弹体/素材来源1/红焰子弹弹体.prefab";
-        private const string PlainBullet = "Assets/Res/Art/特效/普攻弹体/素材来源1/普通子弹弹体.prefab";
-        private const string GoldOrb = "Assets/Res/Art/特效/普攻弹体/素材来源1/黄光圆球弹体.prefab";
-        private const string LightningOrb = "Assets/Res/Art/特效/普攻弹体/素材来源1/闪电黑洞弹体.prefab";
+        private const string Trident = "Assets/Res/Battle/Art/特效/普攻弹体/素材来源1/紫色三叉戟弹体.prefab";
+        private const string RedBullet = "Assets/Res/Battle/Art/特效/普攻弹体/素材来源1/红焰子弹弹体.prefab";
+        private const string PlainBullet = "Assets/Res/Battle/Art/特效/普攻弹体/素材来源1/普通子弹弹体.prefab";
+        private const string GoldOrb = "Assets/Res/Battle/Art/特效/普攻弹体/素材来源1/黄光圆球弹体.prefab";
+        private const string LightningOrb = "Assets/Res/Battle/Art/特效/普攻弹体/素材来源1/闪电黑洞弹体.prefab";
 
         // ── 通用命中反馈（来源1 受击四件之二）──
-        private const string PhysicalHit = "Assets/Res/Art/特效/Hit特效/素材来源1/枪械子弹受击.prefab";
-        private const string MagicHit = "Assets/Res/Art/特效/Hit特效/素材来源1/紫色闪电受击.prefab";
+        private const string PhysicalHit = "Assets/Res/Battle/Art/特效/Hit特效/素材来源1/枪械子弹受击.prefab";
+        private const string MagicHit = "Assets/Res/Battle/Art/特效/Hit特效/素材来源1/紫色闪电受击.prefab";
 
         // ── 晶矿三特效（4U4，来源2）──
         /// <summary>掉落特效：死亡格上播放，播完才显示矿体。</summary>
-        public const string OreDropEffect = "Assets/Res/Art/特效/掉落物特效/素材来源2/掉落特效.prefab";
+        public const string OreDropEffect = "Assets/Res/Battle/Art/特效/掉落物特效/素材来源2/掉落特效.prefab";
         /// <summary>掉落物待机特效：掉落完成后随矿体循环播放（不进排空闸门计数）。</summary>
-        public const string OreIdleEffect = "Assets/Res/Art/特效/掉落物特效/素材来源2/掉落物待机特效.prefab";
+        public const string OreIdleEffect = "Assets/Res/Battle/Art/特效/掉落物特效/素材来源2/掉落物待机特效.prefab";
         /// <summary>拾取爆开特效：备战期点击矿体时在晶矿区播放（GoWrapper 入 FGUI）。</summary>
-        public const string OreBurstEffect = "Assets/Res/Art/特效/Hit特效/素材来源2/光元素爆炸特效.prefab";
+        public const string OreBurstEffect = "Assets/Res/Battle/Art/特效/Hit特效/素材来源2/光元素爆炸特效.prefab";
 
         // ── buff 与治疗（来源2：Lana Casual RPG VFX）──
-        private const string RedAura = "Assets/Res/Art/特效/buff特效/持续脚底光环/素材来源2/红色脚底光环.prefab";
-        private const string BlueAura = "Assets/Res/Art/特效/buff特效/持续脚底光环/素材来源2/蓝色脚底光环.prefab";
-        private const string HealOne = "Assets/Res/Art/特效/buff特效/素材来源2/单体治疗特效.prefab";
+        private const string RedAura = "Assets/Res/Battle/Art/特效/buff特效/持续脚底光环/素材来源2/红色脚底光环.prefab";
+        private const string BlueAura = "Assets/Res/Battle/Art/特效/buff特效/持续脚底光环/素材来源2/蓝色脚底光环.prefab";
+        private const string HealOne = "Assets/Res/Battle/Art/特效/buff特效/素材来源2/单体治疗特效.prefab";
 
         // ── 挥砍与落地（来源2）──
-        private const string SlashRedYellow = "Assets/Res/Art/特效/技能特效/挥砍/素材来源2/红黄色挥砍.prefab";
-        private const string SlashDarkPurple = "Assets/Res/Art/特效/技能特效/挥砍/素材来源2/暗紫色挥砍.prefab";
-        private const string LightningLand = "Assets/Res/Art/特效/技能特效/垂直落地技能/素材来源2/圆形闪电范围落地.prefab";
-        private const string LightBurst = "Assets/Res/Art/特效/技能特效/非落地技能/素材来源2/光元素聚集爆炸.prefab";
+        private const string SlashRedYellow = "Assets/Res/Battle/Art/特效/技能特效/挥砍/素材来源2/红黄色挥砍.prefab";
+        private const string SlashDarkPurple = "Assets/Res/Battle/Art/特效/技能特效/挥砍/素材来源2/暗紫色挥砍.prefab";
+        private const string LightningLand = "Assets/Res/Battle/Art/特效/技能特效/垂直落地技能/素材来源2/圆形闪电范围落地.prefab";
+        private const string LightBurst = "Assets/Res/Battle/Art/特效/技能特效/非落地技能/素材来源2/光元素聚集爆炸.prefab";
 
         // ── 毒雾（来源2）与刀刃/震荡波（来源3：Piloto Slashes Projectiles）──
-        private const string PoisonFog = "Assets/Res/Art/特效/Fog特效/素材来源2/毒雾特效.prefab";
-        private const string BladeDarkRed = "Assets/Res/Art/特效/刀刃特效/刀刃/素材来源3/暗红色刀刃.prefab";
-        private const string WaveBlood = "Assets/Res/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/血红色震荡波.prefab";
-        private const string WaveDark = "Assets/Res/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/暗元素震荡波.prefab";
-        private const string WaveWood = "Assets/Res/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/木元素震荡波.prefab";
-        private const string WaveDarkRed = "Assets/Res/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/暗红色震荡波.prefab";
+        private const string PoisonFog = "Assets/Res/Battle/Art/特效/Fog特效/素材来源2/毒雾特效.prefab";
+        private const string BladeDarkRed = "Assets/Res/Battle/Art/特效/刀刃特效/刀刃/素材来源3/暗红色刀刃.prefab";
+        private const string WaveBlood = "Assets/Res/Battle/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/血红色震荡波.prefab";
+        private const string WaveDark = "Assets/Res/Battle/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/暗元素震荡波.prefab";
+        private const string WaveWood = "Assets/Res/Battle/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/木元素震荡波.prefab";
+        private const string WaveDarkRed = "Assets/Res/Battle/Art/特效/刀刃特效/刀刃受击震荡波/素材来源3/暗红色震荡波.prefab";
 
         /// <summary>远程 9 棋子的普攻弹体（melee 查无 = null，查表即路由，不用 CharacterTable）。</summary>
         public static string ProjectilePathForChar(int charId)

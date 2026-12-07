@@ -42,6 +42,21 @@ CODELY.md
 /[Aa]ssets/Res/UI.meta
 /[Aa]ssets/Res/Scenes/
 /[Aa]ssets/Res/Scenes.meta
+# 2026-12-06 分包后新落位目录（Start/Battle/AudioCore/AudioBattle 各自独立成 YooAsset 包）：
+# Battle 一份就 274MB（美术+战斗 UI+战斗音效 bank），同属"素材与场景不入库"口径。
+/[Aa]ssets/Res/Start/
+/[Aa]ssets/Res/Start.meta
+/[Aa]ssets/Res/Battle/
+/[Aa]ssets/Res/Battle.meta
+/[Aa]ssets/Res/AudioCore/
+/[Aa]ssets/Res/AudioCore.meta
+/[Aa]ssets/Res/AudioBattle/
+/[Aa]ssets/Res/AudioBattle.meta
+/[Aa]ssets/Res/Core/
+/[Aa]ssets/Res/Core.meta
+# TJGenerators 的 AI 生成图（产物非源文件，按 2026-12-03 挂账口径不入库）
+/[Aa]ssets/TJGenerators/
+/[Aa]ssets/TJGenerators.meta
 # 全工程场景文件视为资源（战台/开始界面等皆本地保存）：
 *.scene
 *.scene.meta
