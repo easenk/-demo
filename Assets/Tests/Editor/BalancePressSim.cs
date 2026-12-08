@@ -121,6 +121,7 @@ namespace AutoChess.Tests
                         if (!S.PickPolicy(idx)) throw new InvalidOperationException($"种子 {seed}：PickPolicy 被拒");
                     }
                     DoPrep(S.Round);
+                    EnsureFielded();   // 门禁补位：白名单无货的极端种子也要场上有人（2026-12-03 空场纯拒绝后必需）
 
                     Rec.GoldAtBattle[S.Round] = S.Eco.Gold;
                     Rec.LevelAtBattle[S.Round] = S.Eco.Level;
@@ -205,6 +206,20 @@ namespace AutoChess.Tests
                     Pos cell = range <= 1 ? FrontCells[front++] : BackCells[back++];
                     if (!S.PlaceOnBoard(u.Id, cell))
                         throw new InvalidOperationException($"布阵撞格：{u.CharId} → {cell.X},{cell.Y}（格位表Bug）");
+                }
+            }
+
+            // ── 门禁补位（2026-12-03 空场纯拒绝后）：白名单无货的极端种子买一张上架货上场 ──
+            // 只在场上无人时触发（正常剧本不会走到，如种子 20261198 的 R1 商店全在非白名单）；
+            // 走 S.Buy 而非 BuyOffers——不计入追卡口径（非目标买入），保持标尺①②语义不变。
+            private void EnsureFielded()
+            {
+                if (S.PlayerBoard.Count > 0) return;
+                CharacterDef[] offers = S.Shop.Offers;
+                for (int slot = 0; slot < ShopSystem.Slots; slot++)
+                {
+                    if (offers[slot].Id == 0) continue;
+                    if (S.Buy(slot)) { RearrangeBoard(u => u.Star * 10); return; }
                 }
             }
 

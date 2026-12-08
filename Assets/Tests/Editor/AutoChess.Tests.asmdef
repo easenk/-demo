@@ -4,6 +4,7 @@
     "references": [
         "AutoChess.Game",
         "AutoChess.Presentation",
+        "AutoChess.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

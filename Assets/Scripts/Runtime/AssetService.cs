@@ -25,6 +25,8 @@ namespace AutoChess.Runtime
             new Dictionary<string, string>(512);
 
         private static SceneHandle _sceneHandle;   // 句柄必须长期持有：否则场景可能被误判闲置而卸载
+        private static bool _sceneLoadRequested;   // 本次请求已发出（失败路径下句柄可能为 null）
+        private static string _sceneLoadLocation;
 
         /// <summary>至少一个包就绪（旧单包时代的兼容判据）。</summary>
         public static bool IsReady { get { return Packages.Count > 0; } }
@@ -89,15 +91,83 @@ namespace AutoChess.Runtime
         }
 
         /// <summary>加载场景（指定包）。location = 资产路径去扩展名（SupportExtensionless=1）。
-        /// 为什么必须指定包：location 只在该包的清单里解析，拿错包直接 Location is invalid。</summary>
+        /// 为什么必须指定包：location 只在该包的清单里解析，拿错包直接 Location is invalid。
+        /// 2026-12-08：改为「发出请求 + 记录句柄」，完成/进度/失败由下方只读属性查询——
+        /// 热更侧不需要引用 YooAsset 的类型也能驱动加载遮罩（门面封死泛型与句柄的既有哲学）。</summary>
         public static void LoadScene(string packageName, string location)
         {
+            ResetSceneLoad();
+
             ResourcePackage package = ResolvePackage(packageName, location);
             if (package == null)
-            { Debug.LogError($"[AssetService] 没有可用的资源包承载场景: {location}"); return; }
+            {
+                Debug.LogError($"[AssetService] 没有可用的资源包承载场景: {location}");
+                _sceneLoadRequested = true;   // 请求已发出但失败——调用方按 SceneLoadFailed 处理
+                return;
+            }
 
+            _sceneLoadLocation = location;
             _sceneHandle = package.LoadSceneAsync(location);
+            _sceneLoadRequested = true;
             Debug.Log($"[AssetService] 场景加载请求已发出: {location}（包={package.PackageName}）");
+        }
+
+        /// <summary>场景加载请求已发出且尚未完成（含场景激活帧）。</summary>
+        public static bool IsSceneLoading
+        {
+            get { return _sceneLoadRequested && (_sceneHandle == null || !_sceneHandle.IsDone); }
+        }
+
+        /// <summary>场景加载已完成且成功（句柄完成 + 状态 Succeeded）。</summary>
+        public static bool IsSceneLoadDone
+        {
+            get
+            {
+                return _sceneLoadRequested && _sceneHandle != null && _sceneHandle.IsDone
+                       && _sceneHandle.Status == EOperationStatus.Succeeded;
+            }
+        }
+
+        /// <summary>场景加载失败（请求发出却没有句柄 = 包不可用；或句柄完成但状态 Failed）。
+        /// 为什么必须可查：加载遮罩期间失败若只打日志，玩家就永远卡在遮罩后面。</summary>
+        public static bool SceneLoadFailed
+        {
+            get
+            {
+                if (!_sceneLoadRequested) return false;
+                if (_sceneHandle == null) return true;
+                return _sceneHandle.IsDone && _sceneHandle.Status == EOperationStatus.Failed;
+            }
+        }
+
+        /// <summary>场景加载进度 0~1（未开始或失败 = 0；完成 = 1）。</summary>
+        public static float SceneLoadProgress
+        {
+            get
+            {
+                if (!_sceneLoadRequested || _sceneHandle == null) return 0f;
+                return _sceneHandle.IsDone ? 1f : Mathf.Clamp01(_sceneHandle.Progress);
+            }
+        }
+
+        /// <summary>场景加载失败原因（无失败时为空串）。</summary>
+        public static string SceneLoadError
+        {
+            get { return _sceneHandle != null ? _sceneHandle.Error : "包不可用（见前一条错误日志）"; }
+        }
+
+        /// <summary>最近一次请求加载的场景 location（诊断用；空 = 没发过请求）。</summary>
+        public static string SceneLoadLocation
+        {
+            get { return _sceneLoadLocation ?? string.Empty; }
+        }
+
+        /// <summary>清空场景加载状态（下一次 LoadScene 会自动清，手工调只用于异常收尾）。</summary>
+        public static void ResetSceneLoad()
+        {
+            _sceneHandle = null;
+            _sceneLoadRequested = false;
+            _sceneLoadLocation = null;
         }
 
         /// <summary>同步加载单个资产（角色 SO / 材质 / 特效预制体 / FGUI 包资源）。

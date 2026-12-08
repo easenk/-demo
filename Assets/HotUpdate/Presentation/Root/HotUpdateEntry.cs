@@ -23,6 +23,14 @@ namespace AutoChess.Presentation
             // 启动阶段只初始化首包 CorePackage（常驻资源），开始界面/战斗资源按生命周期懒加载。
             //（真包加载漏了会让 CreateObject 拿 null，4U1 首个真面板实抓；落点见 BattleRoot.Start。）
 
+            // 2026-12-08（用户拍板分包）：通用 UI 包 = 转场遮罩，归属首包 CorePackage——
+            // 开机即装、全程不卸。为什么必须在这里：Bootstrap→Start→Main 两跳都要盖遮罩，
+            // 而 BattlePackage 到 Main 才装；遮罩资源必须比「它要盖住的那次加载」更早到位。
+            var commonPackage = UiPackageLoader.Load(UiCatalog.CommonPackageLocation);
+            if (commonPackage == null)
+                Debug.LogError($"[HotUpdateEntry] 通用 UI 包加载失败: {UiCatalog.CommonPackageLocation}"
+                               + "（转场遮罩将不可用——检查收集器 CoreUI 组与包发布）");
+
             // 三段场景流（P4-4）：Bootstrap 已卸任，驱动器接管后续两跳
             var flowGo = new GameObject("SceneFlow");
             Object.DontDestroyOnLoad(flowGo);   // Single 加载会卸掉 Bootstrap，驱动器必须跨场景存活

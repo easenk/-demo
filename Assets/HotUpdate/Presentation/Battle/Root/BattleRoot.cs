@@ -107,6 +107,15 @@ namespace AutoChess.Presentation
             UiRoot.Init();
             UiRoot.RefreshCameraStack();   // 直开 Main 的开发流程兜底（正常链路 SceneFlowDriver 已在场景激活时挂过）
 
+            // 2026-12-08：主场景每次进入都是新一局 → 登记表必须从干净状态开始。
+            // 为什么必须兜底：上一局若不是走「离开游戏」（只有 AbandonRun 会清表），旧面板会留在表里，
+            // 新一局 Register 同 PanelId 直接抛「已登记」，把整条装配链炸断（真台实抓：HUD 未开、游戏半死）。
+            if (UiRoot.Panels.Count > 0)
+            {
+                Debug.LogWarning($"[BattleRoot] 装配前发现残留面板 {UiRoot.Panels.Count} 个（上一局未清表）——先清空再装配");
+                UiRoot.Panels.Clear();
+            }
+
             // 2026-12-06 分包：FGUI 真包装载从 HotUpdateEntry 移到这里（战斗 UI 属 BattlePackage，
             // 包已就绪才装；漏这步 = CreateObject 拿 null，4U1 首个真面板实抓过的坑）。
             UiPackageLoader.Load(UiCatalog.PackageLocation);
@@ -142,7 +151,8 @@ namespace AutoChess.Presentation
             UiRoot.Panels.Register(_roundEnd);
             UiRoot.Panels.Register(new SettingPanel(UiRoot.Events, UiRoot.Panels, AbandonRun));            // 4U4：设置面板（离开游戏/返回备战）
             UiRoot.Panels.Register(new BattlePanel(UiRoot.Events, () => SetRate(0.5f), TogglePause, () => SetRate(2f)));   // 4U4：战斗三键
-            UiRoot.Panels.Register(new LoadingPanel(UiRoot.Events));   // 4U3：转场加载面板（GamePrepSwtichPanel）
+            // 2026-12-08：转场遮罩升为常驻（UiRoot.Overlay，资源在通用包 CommonPackage）——
+            // 它必须在战斗包加载之前就能用，所以不再在这里登记；此处只确保它已存在。
             UiRoot.Panels.Open(PanelId.MainHud);   // 先开——HUD 视图建立（board/trash/orebox 子件抓取完成）
 
             _infoCard = new UnitInfoCardHover(() => _session, id => _boardCards?.CardTopCenter(id),
@@ -155,6 +165,15 @@ namespace AutoChess.Presentation
 
             // 批次4X（2026-12-07）：进入战台即备战期 → 播「轻松BGM」。
             AudioService.PlayMusic(AudioService.BgmPrep);
+
+            // 2026-12-08：战台 + 全部面板装配完成 → 揭幕。
+            // 遮罩由 SceneFlowDriver 在「进入 Main 之前」打开（那一刻战斗包可能还在下载），
+            // 只有走到这里才关，玩家才不会看到一瞬空战台。
+            //
+            // 但必须先等「最短展示时长」：编辑器模拟下这一跳只要 1~2 帧，直接 Hide 等于没加载界面
+            //（2026-12-08 真台实抓：进度条没动 + 遮罩没出现，根因都是「太快」）。
+            while (UiRoot.Overlay.MinShowRemaining > 0f) yield return null;
+            UiRoot.Overlay.Hide();
         }
 
         /// <summary>当前回合是否 Boss 关（BGM 选曲用；表是唯一真源）。</summary>
@@ -267,6 +286,11 @@ namespace AutoChess.Presentation
         {
             if (_player != null) _player.Finished -= OnPlaybackFinished;
             _boardCards?.Unbind(UiRoot.Events);   // 4U3：按钮卡订阅随 BattleRoot 寿命摘除
+
+            // 2026-12-08：拆除期只摘登记表、不关面板——OnDestroy 里碰 FGUI 视图会撞引擎原生拆除
+            //（2026-11-12 实抓的 t.GetParent()==nullptr 断言）。视图随 Stage/进程销毁；
+            // 早摘记录可避免「Main 被卸载但表里还留着旧面板」导致下一次装配撞 PanelId 冲突。
+            UiRoot.Panels?.ClearRegistry();
         }
 
         // ─────────────────────── 对局与会话构建 ───────────────────────
@@ -336,12 +360,14 @@ namespace AutoChess.Presentation
             _transitioning = true;
             try
             {
-                UiRoot.Panels.Open(PanelId.Loading);
+                // 2026-12-08：遮罩改常驻实例（UiRoot.Overlay）——这里的等待是纯表演等待
+                //（相机姿态切换 + 面板退场），没有任何资源在加载，所以不喂进度。
+                UiRoot.Overlay.Show();
                 await Task.Delay(350);
                 _hud?.SetPhaseVisual(false);   // 整个备战面板退场；战斗期只保留 BattlePanel
                 _cameraDirector.Apply(CameraDirector.Pose.Battle);
                 await Task.Delay(250);
-                UiRoot.Panels.Close(PanelId.Loading);
+                UiRoot.Overlay.Hide();
             }
             finally
             {
@@ -606,7 +632,7 @@ namespace AutoChess.Presentation
             _transitioning = true;
             try
             {
-                UiRoot.Panels.Open(PanelId.Loading);
+                UiRoot.Overlay.Show();
                 await Task.Delay(350);
 
                 // 批次4X（2026-12-07）：回备战 = 轻松BGM（用户口径：备战期播「轻松BGM」）。
@@ -617,7 +643,7 @@ namespace AutoChess.Presentation
                 _hud?.SetPhaseVisual(true);  // 备战组归来（底图/棋盘/备战席/背包/晶矿区）
                 _cameraDirector.Apply(CameraDirector.Pose.Prep);
                 await Task.Delay(250);
-                UiRoot.Panels.Close(PanelId.Loading);
+                UiRoot.Overlay.Hide();
             }
             finally
             {

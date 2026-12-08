@@ -18,7 +18,6 @@ namespace AutoChess.Presentation
         Settlement = 8,     // 结算面板（4U4）
         ExitConfirm = 9,    // 退出确认（4U4）
         DevStub = 10,       // 开发期链路验收桩（4U0；4U1 真界面就位后退役）
-        Loading = 11,       // 转场加载面板（4U3 用户拍板：备↔战切换时遮住相机视角转换；GamePrepSwtichPanel）
         Setting = 12,       // 设置面板（4U4：离开游戏/返回备战——用户包内 SettingPanel）
         Battle = 13,        // 战斗期操作条（4U4：慢放/暂停/快进——用户包内 BattlePanel）
     }
@@ -85,6 +84,15 @@ namespace AutoChess.Presentation
         public void Clear()
         {
             CloseAll();
+            _panels.Clear();
+        }
+
+        /// <summary>只摘登记表、不关面板（**拆除期专用**）：MonoBehaviour.OnDestroy 里对 FGUI 视图做
+        /// RemoveFromParent/Dispose 会撞引擎原生拆除（2026-11-12 实战坑：t.GetParent()==nullptr 断言）。
+        /// 视图随 Stage/进程销毁，这里只把「已登记」记录摘掉，避免下次装配撞 PanelId 冲突
+        ///（2026-12-08 真台「PanelId Equipment 已登记」实抓：场景卸载后旧登记仍在表里）。</summary>
+        public void ClearRegistry()
+        {
             _panels.Clear();
         }
     }

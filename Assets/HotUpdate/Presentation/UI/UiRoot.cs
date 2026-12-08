@@ -20,6 +20,11 @@ namespace AutoChess.Presentation
 
         public static PanelManager Panels { get; private set; }
         public static UiEventBridge Events { get; private set; }
+
+        /// <summary>常驻转场遮罩（2026-12-08）：跨场景加载 + 备↔战切换共用。
+        /// 不进 PanelManager——它是系统级遮罩，要活过场景回退与 Panels.Clear（见 TransitionOverlay 类注释）。</summary>
+        public static TransitionOverlay Overlay { get; private set; }
+
         public static bool Initialized { get; private set; }
 
         public static void Init()
@@ -27,6 +32,7 @@ namespace AutoChess.Presentation
             if (Initialized) return;
             Panels = new PanelManager();
             Events = new UiEventBridge();
+            Overlay = new TransitionOverlay();
             GRoot.inst.SetContentScaleFactor(DesignWidth, DesignHeight,
                 UIContentScaler.ScreenMatchMode.MatchWidthOrHeight);
 

@@ -139,6 +139,10 @@ namespace AutoChess.Game
         /// 占位编成（结构 = 决策 #20；数值 = 7b 重定 2026-11-01：随我方金铲铲量级面板联动上调，
         /// 对着 7a 基线压测的"全面过易"结论整体加强——普通关 15~30 秒清场、精英关做战力检验门槛、
         /// Boss 血量 10000 为压测校准项，按 2700 tick 限时线微调）：
+        /// 4Z-2 重定（2026-12-08 用户拍板方案A：纯数值加强面板+数量，评级函数 RateRun 不动）——
+        /// 普通关血×1.2~1.3/攻×1.35~1.4、精英×1.3、数量+1~4（列 7 与空行补位，敌方半场 24 格）；
+        /// 奖励关不动（福利谷底+掉矿经济隔离）、Boss 血量沿用限时线校准。
+        /// 目标 = 机器人通关率 85~95%、终局血量 P50 55~75（旧基线恒 100 = 评级恒 S，血量零信息量）。
         ///  · R1/5/10 奖励关配**特殊怪物宝箱怪**（专用怪种、战力较低、100% 掉矿，#20①）——
         ///    2026-11-06 拍板：宝箱怪是唯一掉矿怪（晶矿鼠/魔偶/巨兽三怪种退役），
         ///    掉矿档位不再按怪写死，SpawnEncounter 记账时会话随机抽 1~3 档（#17③ 修订）；
@@ -165,23 +169,26 @@ namespace AutoChess.Game
                 E("宝箱怪", 180, 18, 20, new Pos(5, 2), oreTier: 1),
             }));
 
-            // ── R2-4：普通关第一梯段（PowerLevel 1→2）──
+            // ── R2-4：普通关第一梯段（PowerLevel 1→2；4Z-2 血×1.2/攻×1.35、数量+1）──
             t.Register(new EnemyRoundEntry(2, new EnemySpawn[]
             {
-                E("野狼", 380, 30, 25, new Pos(4, 1)),
-                E("野狼", 380, 30, 25, new Pos(4, 3)),
+                E("野狼", 460, 40, 25, new Pos(4, 1)),
+                E("野狼", 460, 40, 25, new Pos(4, 3)),
+                E("野狼", 460, 40, 25, new Pos(5, 2)),
             }));
             t.Register(new EnemyRoundEntry(3, new EnemySpawn[]
             {
-                E("石像傀儡", 430, 42, 30, new Pos(4, 1), powerLevel: 2),
-                E("石像傀儡", 430, 42, 30, new Pos(5, 2), powerLevel: 2),
-                E("刺毛虫", 430, 42, 30, new Pos(4, 3), powerLevel: 2),   // 新怪种占位（视觉=素材文件夹5）：槽位数值不动
+                E("石像傀儡", 520, 56, 30, new Pos(4, 1), powerLevel: 2),
+                E("石像傀儡", 520, 56, 30, new Pos(5, 2), powerLevel: 2),
+                E("刺毛虫", 520, 56, 30, new Pos(4, 3), powerLevel: 2),   // 新怪种占位（视觉=素材文件夹5）
+                E("刺毛虫", 520, 56, 30, new Pos(5, 4), powerLevel: 2),
             }));
             t.Register(new EnemyRoundEntry(4, new EnemySpawn[]
             {
-                E("幼龙", 620, 45, 30, new Pos(4, 1), moveInterval: 0.9f, powerLevel: 2),   // 幼龙会飞：走得快
-                E("幼龙", 620, 45, 30, new Pos(4, 3), moveInterval: 0.9f, powerLevel: 2),
-                E("石像傀儡", 750, 45, 30, new Pos(5, 2), powerLevel: 2),
+                E("幼龙", 750, 60, 30, new Pos(4, 1), moveInterval: 0.9f, powerLevel: 2),   // 幼龙会飞：走得快
+                E("幼龙", 750, 60, 30, new Pos(4, 3), moveInterval: 0.9f, powerLevel: 2),
+                E("石像傀儡", 900, 60, 30, new Pos(5, 2), powerLevel: 2),
+                E("幼龙", 750, 60, 30, new Pos(5, 0), moveInterval: 0.9f, powerLevel: 2),
             }));
 
             // ── R5 奖励关：宝箱怪 ×2（特殊怪：必掉矿；档位随机）──
@@ -191,32 +198,39 @@ namespace AutoChess.Game
                 E("宝箱怪", 420, 22, 25, new Pos(5, 2), oreTier: 1),
             }));
 
-            // ── R6 精英关：兽人酋长压阵 + 两个石像傀儡护卫（战力检验门槛：二星过渡过得去、一星杂牌过不去）──
+            // ── R6 精英关：兽人酋长压阵 + 四个石像傀儡护卫（战力检验门槛；4Z-2 血/攻×1.3、护卫+2）──
             t.Register(new EnemyRoundEntry(6, new EnemySpawn[]
             {
-                E("兽人酋长", 2100, 65, 45, new Pos(6, 2), powerLevel: 4),
-                E("石像傀儡", 520, 30, 30, new Pos(4, 1), powerLevel: 2),
-                E("石像傀儡", 520, 30, 30, new Pos(4, 3), powerLevel: 2),
+                E("兽人酋长", 2730, 85, 45, new Pos(6, 2), powerLevel: 4),
+                E("石像傀儡", 680, 40, 30, new Pos(4, 1), powerLevel: 2),
+                E("石像傀儡", 680, 40, 30, new Pos(4, 3), powerLevel: 2),
+                E("石像傀儡", 680, 40, 30, new Pos(5, 0), powerLevel: 2),
+                E("石像傀儡", 680, 40, 30, new Pos(5, 5), powerLevel: 2),
             }));
 
-            // ── R7-9：普通关第二梯段（PowerLevel 3→4；轻中压分组：R7 轻、R8/R9 中）──
+            // ── R7-9：普通关第二梯段（PowerLevel 3→4；轻中压分组：R7 轻、R8/R9 中；4Z-2 血×1.25/攻×1.35、数量+1~2）──
             t.Register(new EnemyRoundEntry(7, new EnemySpawn[]
             {
-                E("幽灵", 1050, 42, 30, new Pos(4, 1), attackInterval: 1.1f, powerLevel: 3),   // 幽灵出手快
-                E("幽灵", 1050, 42, 30, new Pos(5, 2), attackInterval: 1.1f, powerLevel: 3),
-                E("魔眼妖", 1050, 42, 30, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 3),   // 新怪种占位（视觉=素材文件夹4）：槽位数值不动
+                E("幽灵", 1310, 56, 30, new Pos(4, 1), attackInterval: 1.1f, powerLevel: 3),   // 幽灵出手快
+                E("幽灵", 1310, 56, 30, new Pos(5, 2), attackInterval: 1.1f, powerLevel: 3),
+                E("魔眼妖", 1310, 56, 30, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 3),   // 新怪种占位（视觉=素材文件夹4）
+                E("魔眼妖", 1310, 56, 30, new Pos(5, 4), attackInterval: 1.1f, powerLevel: 3),
             }));
             t.Register(new EnemyRoundEntry(8, new EnemySpawn[]
             {
-                E("幼龙", 1700, 62, 30, new Pos(4, 1), moveInterval: 0.9f, powerLevel: 3),
-                E("幼龙", 1700, 62, 30, new Pos(4, 3), moveInterval: 0.9f, powerLevel: 3),
-                E("石像巨人", 2300, 90, 40, new Pos(6, 2), attackInterval: 1.6f, powerLevel: 3),   // 巨人重拳慢
+                E("幼龙", 2130, 84, 30, new Pos(4, 1), moveInterval: 0.9f, powerLevel: 3),
+                E("幼龙", 2130, 84, 30, new Pos(4, 3), moveInterval: 0.9f, powerLevel: 3),
+                E("石像巨人", 2880, 120, 40, new Pos(6, 2), attackInterval: 1.6f, powerLevel: 3),   // 巨人重拳慢
+                E("幼龙", 2130, 84, 30, new Pos(5, 0), moveInterval: 0.9f, powerLevel: 3),
+                E("幼龙", 2130, 84, 30, new Pos(5, 5), moveInterval: 0.9f, powerLevel: 3),
             }));
             t.Register(new EnemyRoundEntry(9, new EnemySpawn[]
             {
-                E("食人魔", 3000, 118, 40, new Pos(5, 2), attackInterval: 1.4f, powerLevel: 4),   // 准精英体格
-                E("幽灵", 1350, 62, 35, new Pos(4, 1), attackInterval: 1.1f, powerLevel: 3),
-                E("魔眼妖", 1350, 62, 35, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 3),   // 新怪种占位：槽位数值不动
+                E("食人魔", 3750, 160, 40, new Pos(5, 2), attackInterval: 1.4f, powerLevel: 4),   // 准精英体格
+                E("幽灵", 1690, 84, 35, new Pos(4, 1), attackInterval: 1.1f, powerLevel: 3),
+                E("魔眼妖", 1690, 84, 35, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 3),   // 新怪种占位
+                E("幽灵", 1690, 84, 35, new Pos(5, 0), attackInterval: 1.1f, powerLevel: 3),
+                E("魔眼妖", 1690, 84, 35, new Pos(5, 5), attackInterval: 1.1f, powerLevel: 3),
             }));
 
             // ── R10 奖励关：宝箱怪 ×2（特殊怪：必掉矿；档位随机——原"混挡位示例"随按怪定档制退役）──
@@ -226,38 +240,48 @@ namespace AutoChess.Game
                 E("宝箱怪", 1050, 42, 35, new Pos(4, 3), oreTier: 1),
             }));
 
-            // ── R11 精英关：亡灵领主 + 幽灵护卫（低费流三星检验、速升流八一星难过）──
+            // ── R11 精英关：亡灵领主 + 五个幽灵护卫（低费流三星检验；4Z-2 血/攻×1.3、护卫+3）──
             t.Register(new EnemyRoundEntry(11, new EnemySpawn[]
             {
-                E("亡灵领主", 6000, 110, 55, new Pos(6, 2), powerLevel: 5),
-                E("幽灵", 1100, 48, 35, new Pos(4, 1), attackInterval: 1.1f, powerLevel: 3),
-                E("幽灵", 1100, 48, 35, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 3),
+                E("亡灵领主", 7800, 143, 55, new Pos(6, 2), powerLevel: 5),
+                E("幽灵", 1430, 62, 35, new Pos(4, 1), attackInterval: 1.1f, powerLevel: 3),
+                E("幽灵", 1430, 62, 35, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 3),
+                E("幽灵", 1430, 62, 35, new Pos(5, 0), attackInterval: 1.1f, powerLevel: 3),
+                E("幽灵", 1430, 62, 35, new Pos(5, 5), attackInterval: 1.1f, powerLevel: 3),
+                E("幽灵", 1430, 62, 35, new Pos(7, 2), attackInterval: 1.1f, powerLevel: 3),
             }));
 
-            // ── R12-13：普通关第三梯段（PowerLevel 5；轻中压分组：R12 轻、R13 中）──
+            // ── R12-13：普通关第三梯段（PowerLevel 5；轻中压分组：R12 轻、R13 中；4Z-2 血×1.3/攻×1.35、数量+2）──
             t.Register(new EnemyRoundEntry(12, new EnemySpawn[]
             {
-                E("石像巨人", 1650, 70, 40, new Pos(4, 1), attackInterval: 1.6f, powerLevel: 5),
-                E("石像巨人", 1650, 70, 40, new Pos(4, 3), attackInterval: 1.6f, powerLevel: 5),
-                E("幽灵", 700, 52, 35, new Pos(5, 0), attackInterval: 1.1f, powerLevel: 4),
-                E("魔眼妖", 700, 52, 35, new Pos(5, 4), attackInterval: 1.1f, powerLevel: 4),   // 新怪种占位：槽位数值不动
+                E("石像巨人", 2150, 95, 40, new Pos(4, 1), attackInterval: 1.6f, powerLevel: 5),
+                E("石像巨人", 2150, 95, 40, new Pos(4, 3), attackInterval: 1.6f, powerLevel: 5),
+                E("幽灵", 910, 70, 35, new Pos(5, 0), attackInterval: 1.1f, powerLevel: 4),
+                E("魔眼妖", 910, 70, 35, new Pos(5, 4), attackInterval: 1.1f, powerLevel: 4),   // 新怪种占位
+                E("石像巨人", 2150, 95, 40, new Pos(6, 2), attackInterval: 1.6f, powerLevel: 5),
+                E("幽灵", 910, 70, 35, new Pos(5, 5), attackInterval: 1.1f, powerLevel: 4),
             }));
             t.Register(new EnemyRoundEntry(13, new EnemySpawn[]
             {
-                E("石像傀儡", 1600, 98, 45, new Pos(4, 1), powerLevel: 5),
-                E("石像巨人", 1800, 100, 45, new Pos(6, 2), attackInterval: 1.6f, powerLevel: 5),
-                E("幽灵", 850, 77, 40, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 5),
-                E("幼龙", 850, 77, 40, new Pos(5, 4), moveInterval: 0.9f, powerLevel: 5),
+                E("石像傀儡", 2080, 132, 45, new Pos(4, 1), powerLevel: 5),
+                E("石像巨人", 2340, 135, 45, new Pos(6, 2), attackInterval: 1.6f, powerLevel: 5),
+                E("幽灵", 1110, 104, 40, new Pos(4, 3), attackInterval: 1.1f, powerLevel: 5),
+                E("幼龙", 1110, 104, 40, new Pos(5, 4), moveInterval: 0.9f, powerLevel: 5),
+                E("幽灵", 1110, 104, 40, new Pos(5, 0), attackInterval: 1.1f, powerLevel: 5),
+                E("幼龙", 1110, 104, 40, new Pos(7, 2), moveInterval: 0.9f, powerLevel: 5),
             }));
 
-            // ── R14 最终 Boss：深渊魔王 + 幽灵仪仗（血量 = 压测校准项：7b 首跑 10000 → P50 1687 校至 11500；
+            // ── R14 最终 Boss：深渊魔王 + 四个幽灵仪仗（血量 = 压测校准项：7b 首跑 10000 → P50 1687 校至 11500；
             //    7c-1 装备 v2 让清 Boss 快 31%（P50 跌回 1428）→ 按协议再 +1500 至 13000，2026-11-01。
-            //    7c-2 技能系统落地后随终验统一校准）──
+            //    4Z-2：魔王本体不动（沿用限时线校准），仪仗 750/52→950/70、×2→×4；
+            //    校准首跑 ×6 把低费流（L6 仅 6 人）压到 76.5% 通关，回调 ×4 缓解人数压制）──
             t.Register(new EnemyRoundEntry(14, new EnemySpawn[]
             {
                 E("深渊魔王", 13000, 140, 60, new Pos(6, 2), attackInterval: 1.5f, powerLevel: 6),
-                E("幽灵", 750, 52, 35, new Pos(5, 1), attackInterval: 1.1f, powerLevel: 4),
-                E("幽灵", 750, 52, 35, new Pos(5, 3), attackInterval: 1.1f, powerLevel: 4),
+                E("幽灵", 950, 70, 35, new Pos(5, 1), attackInterval: 1.1f, powerLevel: 4),
+                E("幽灵", 950, 70, 35, new Pos(5, 3), attackInterval: 1.1f, powerLevel: 4),
+                E("幽灵", 950, 70, 35, new Pos(5, 0), attackInterval: 1.1f, powerLevel: 4),
+                E("幽灵", 950, 70, 35, new Pos(5, 5), attackInterval: 1.1f, powerLevel: 4),
             }));
 
             return t;

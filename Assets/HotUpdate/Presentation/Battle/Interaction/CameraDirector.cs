@@ -9,7 +9,7 @@ namespace AutoChess.Presentation
     /// 【场景初始 transform 记录为战斗姿态】（斜视角跟用户战台走、零硬编码），
     /// 备战顶视姿态由棋盘中心推导（战台几何：列 0~7 → x=-7..7、行 0~5 → z=-5..5，
     /// 中心=原点；正上方俯视、垂直向下）。
-    /// Apply=瞬改 transform——突兀感由 LoadingPanel 转场遮罩吸收（BattleRoot 接线）。
+    /// Apply=瞬改 transform——突兀感由常驻转场遮罩吸收（UiRoot.Overlay，BattleRoot 接线；2026-12-08 起）。
     /// 顶视高度 PrepHeight：覆盖 BoardBase（17.2x13.2）+四周可视余量，真台可调。</summary>
     public sealed class CameraDirector : MonoBehaviour
     {

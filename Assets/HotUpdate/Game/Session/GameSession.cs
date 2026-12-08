@@ -71,6 +71,12 @@ namespace AutoChess.Game
         public const int BossHealFast = 35;
         public const int BossHealSlow = 10;
 
+        /// <summary>惨胜扣血系数（4Z-2 方案B，2026-12-08 用户拍板 A+B 叠加）：胜利也按我方阵亡棋子数扣血，
+        /// 每阵亡 1 个扣 N 血——让"血量"承载战损、造出 S/A/B 评级梯度（方案A 纯敌人数值只能造 S/C 两极）。
+        /// 奖励关豁免（福利谷底）；保底 1 血（惨胜不直接致死）；免死金牌只挡战败惩罚不挡战损。
+        /// 系数=压测校准项（X=2 全 S、X=4 出 A 档但 S 仍 83~94%，上调使血量分布充分跨过 S/A/B 线）。</summary>
+        public const int PyrrhicHpPerDeath = 6;
+
         /// <summary>开局拆卸器数（2026-10-29 拍板：送 2 个；掉落来源 = 晶矿/策略，批次6 接入）。</summary>
         public const int StartUnsmithTools = 2;
 
@@ -333,6 +339,20 @@ namespace AutoChess.Game
             //     表现层从 HpChangedEvent 区分"挨打演出"与"抽成演出"）
             for (int i = 0; i < _activePolicyHpCosts.Count; i++)
                 ApplyHpChange(-_activePolicyHpCosts[i].HpLoss);
+
+            // 2.7 惨胜扣血（4Z-2 方案B，2026-12-08 用户拍板 A+B 叠加）：胜利也按我方阵亡数扣血。
+            //     死者仍留在 _playerBoard（死亡只清棋盘占用、EnterPrep 回放才复活），故现算 IsAlive 即真值；
+            //     开战时全员满血，结算时 !IsAlive 必为本场阵亡。奖励关豁免（福利谷底）；败局已在第 2 步
+            //     惩罚不重复扣；保底 1 血（惨胜不直接致死，战败仍是唯一致死因）；免死金牌只挡战败不挡战损。
+            //     只发 HpChangedEvent 不进 DamageTaken（保持"战败惩罚"原义，与策略代价同类账）。
+            if (won && roundDef.Type != RoundType.Reward)
+            {
+                int deaths = 0;
+                for (int i = 0; i < _playerBoard.Count; i++) if (!_playerBoard[i].IsAlive) deaths++;
+                int pyrrhic = deaths * PyrrhicHpPerDeath;
+                int capped = Math.Min(pyrrhic, PlayerHp - 1);   // 保底 1 血
+                if (capped > 0) ApplyHpChange(-capped);
+            }
 
             // 3. 结算收入（#21①⑤）：先按"本场之前已通关精英数"入账（R6 场本身还是 5 金段位），
             //    精英胜才涨段（下一场起 +1；精英败档位不涨）

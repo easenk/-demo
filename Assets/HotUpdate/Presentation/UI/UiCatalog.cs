@@ -18,6 +18,15 @@ namespace AutoChess.Presentation
         /// 图集等资源按裸名拼回同目录）。战斗包就绪后由 BattleRoot 装配时 Load——包常驻整局。</summary>
         public const string PackageLocation = "Assets/Res/Battle/UI/" + PackageName;
 
+        /// <summary>通用 UI 包（2026-12-08 用户拍板分包）：转场加载遮罩等「跨场景要用的件」。
+        /// 为什么必须独立于战斗包：遮罩的用途恰恰是盖住「战斗包首次加载/下载」那段耗时——
+        /// 资源住在战斗包里就成了鸡生蛋（遮罩要等自己的包加载完才敢出现）。
+        /// 归属 YooAsset 的 CorePackage（首包内置），开机即装、全程不卸。</summary>
+        public const string CommonPackageName = "CommonPackage";
+
+        /// <summary>通用包的 YooAsset 定位（描述符 = 本定位 + "_fui.bytes" = Assets/Res/Core/UI/CommonPackage_fui.bytes）。</summary>
+        public const string CommonPackageLocation = "Assets/Res/Core/UI/" + CommonPackageName;
+
         private static readonly Dictionary<int, string> PortraitUrls = new Dictionary<int, string>(18);
         private static readonly Dictionary<int, string> EquipmentIconUrls = new Dictionary<int, string>(16);
         private static string _mainRoleUrl;

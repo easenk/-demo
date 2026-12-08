@@ -217,8 +217,8 @@ namespace AutoChess.Presentation
         // ─────────────────── 4U4：拾取爆开特效（GoWrapper 入 FGUI，一次性自毁） ───────────────────
 
         /// <summary>在晶矿区指定显示坐标播放拾取爆开特效：克隆材质（防污染战斗侧共享材质，粒子队列 3000 正是 UI 需要的，
-        /// 不还原队列）→ GoWrapper 入容器 → 按 BurstScaleMult 定显示尺寸 → onUpdate 计时到点自毁（多等 0.15 秒
-        /// 避开"在自身 Update 内移出显示列表"的遍历索引风险）。</summary>
+        /// 不还原队列）→ GoWrapper 入容器 → 按 BurstScaleMult 定显示尺寸 → onUpdate 计时到点隐藏，
+        /// Dispose 延到 UpdateContext.OnEnd（整棵显示树本帧 Update 结束后）——在自身 Update 内 Dispose 会空引用。</summary>
         private void SpawnBurst(float displayX, float displayY)
         {
             if (_burstTemplate == null || _orebox == null) return;
@@ -241,11 +241,18 @@ namespace AutoChess.Presentation
                 Duration = MeasureDuration(_burstTemplate),
             };
             _bursts.Add(burst);
+            bool expired = false;
             wrapper.onUpdate += ctx =>
             {
+                if (expired) return;
                 if (Time.realtimeSinceStartup - burst.SpawnedAt < burst.Duration + 0.15f) return;
+                expired = true;
                 _bursts.Remove(burst);
-                wrapper.Dispose();   // 连带销毁包裹物与克隆材质
+                wrapper.visible = false;   // 先隐藏；本帧 ApplyClipping 照常走（_renderers 还活着）
+                // Dispose 延到整棵显示树本帧 Update 结束后（UpdateContext.OnEnd）——
+                // 在 onUpdate 里直接 Dispose 会把 _renderers 置 null，同一 Update 后续的
+                // ApplyClipping 立即空引用（GoWrapper.cs:337，2026-12-08 真台实抓）
+                UpdateContext.OnEnd += () => wrapper.Dispose();
             };
         }
 

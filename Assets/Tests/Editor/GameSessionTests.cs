@@ -1210,6 +1210,138 @@ namespace AutoChess.Tests
             Assert.AreEqual(RunRating.A, s.FinalRating, "48 < 50 → A（删除每场回血后回到评级线原位）");
         }
 
+        // ─────────────────────── 惨胜扣血（4Z-2 方案B，2026-12-08）───────────────────────
+
+        /// <summary>双棋表：1 号炮灰（1 血 0 攻）+ 2 号远程输出（500 血 100 攻射程 5）。</summary>
+        private static CharacterTable PawnAndCarry()
+            => new CharacterTable(new[] { Char(1, 1, 0), Char(2, 500, 100, 1f, 1f, 5) });
+
+        /// <summary>买齐炮灰+输出并摆位：炮灰前排 (3,2) 吃伤害、输出后排 (0,2) 射程 5 收割。</summary>
+        private static void FieldPawnAndCarry(GameSession s)
+        {
+            BuyDistinct(s, 2);
+            Unit pawn = s.Bench.First(u => u.CharId == 1);
+            Unit carry = s.Bench.First(u => u.CharId == 2);
+            Assert.IsTrue(s.PlaceOnBoard(pawn.Id, new Pos(3, 2)));
+            Assert.IsTrue(s.PlaceOnBoard(carry.Id, new Pos(0, 2)));
+        }
+
+        [Test]
+        public void Settle_PyrrhicWin_DeathsCostHp()
+        {
+            var bus = new EventBus();
+            var hp = new List<HpChangedEvent>();
+            bus.Subscribe<HpChangedEvent>(e => hp.Add(e));
+
+            // R2 一只快攻怪：先杀炮灰、后被输出收割 → 胜但有阵亡 → 惨胜扣血 = 阵亡数 × 2
+            var enemies = new EnemyTable(new[] { Round(2, Foe(50, 200, new Pos(4, 2), atkIv: 0.3f, range: 5)) });
+            var s = New(bus, Tables(PawnAndCarry(), enemies));
+            Assert.IsTrue(s.StartRun());
+            FieldPawnAndCarry(s);
+            PlayRound(s);   // R1 奖励关空编成秒胜
+            Assert.IsTrue(s.StartPrep());
+            PlayRound(s);   // R2 惨胜
+
+            Assert.IsTrue(s.Combat.PlayerWon, "输出收割 → 胜");
+            int deaths = s.PlayerBoard.Count(u => !u.IsAlive);
+            Assert.GreaterOrEqual(deaths, 1, "炮灰应阵亡");
+            Assert.AreEqual(GameSession.StartHp - deaths * GameSession.PyrrhicHpPerDeath, s.PlayerHp,
+                "惨胜扣血 = 阵亡数 × PyrrhicHpPerDeath");
+            Assert.AreEqual(1, hp.Count, "仅一条扣血事件（胜利无战败惩罚）");
+            Assert.AreEqual(-deaths * GameSession.PyrrhicHpPerDeath, hp[0].Delta);
+        }
+
+        [Test]
+        public void Settle_PyrrhicWin_NoDeaths_NoLoss()
+        {
+            var bus = new EventBus();
+            var hp = new List<HpChangedEvent>();
+            bus.Subscribe<HpChangedEvent>(e => hp.Add(e));
+
+            // 输出单独秒杀弱怪、零阵亡 → 不扣血
+            var enemies = new EnemyTable(new[] { Round(2, Foe(50, 0, new Pos(4, 2))) });
+            var s = New(bus, Tables(SingleChar(hp: 500, atk: 100, range: 5), enemies));
+            Assert.IsTrue(s.StartRun());
+            Assert.IsTrue(s.Buy(0));
+            Assert.IsTrue(s.PlaceOnBoard(1, new Pos(0, 2)));
+            PlayRound(s);
+            Assert.IsTrue(s.StartPrep());
+            PlayRound(s);
+
+            Assert.IsTrue(s.Combat.PlayerWon);
+            Assert.AreEqual(GameSession.StartHp, s.PlayerHp, "零阵亡不扣血");
+            Assert.AreEqual(0, hp.Count);
+        }
+
+        [Test]
+        public void Settle_PyrrhicWin_RewardRound_Exempt()
+        {
+            var bus = new EventBus();
+            var hp = new List<HpChangedEvent>();
+            bus.Subscribe<HpChangedEvent>(e => hp.Add(e));
+
+            // R1 奖励关：即便有阵亡也豁免（福利谷底）
+            var enemies = new EnemyTable(new[] { Round(1, Foe(50, 200, new Pos(4, 2), atkIv: 0.3f, range: 5)) });
+            var s = New(bus, Tables(PawnAndCarry(), enemies));
+            Assert.IsTrue(s.StartRun());
+            FieldPawnAndCarry(s);
+            PlayRound(s);   // R1 奖励关惨胜
+
+            Assert.IsTrue(s.Combat.PlayerWon);
+            Assert.GreaterOrEqual(s.PlayerBoard.Count(u => !u.IsAlive), 1, "确有阵亡");
+            Assert.AreEqual(GameSession.StartHp, s.PlayerHp, "奖励关惨胜豁免不扣血");
+            Assert.AreEqual(0, hp.Count);
+        }
+
+        [Test]
+        public void Settle_PyrrhicLoss_NoDoublePenalty()
+        {
+            var bus = new EventBus();
+            var hp = new List<HpChangedEvent>();
+            bus.Subscribe<HpChangedEvent>(e => hp.Add(e));
+
+            // R2 必杀怪全存活：败局只按 DamageBase+存活数扣，惨胜扣血不叠加（败已惩罚）
+            var enemies = new EnemyTable(new[] { Round(2, LethalSwarm(24)) });
+            var s = New(bus, Tables(PawnAndCarry(), enemies));
+            Assert.IsTrue(s.StartRun());
+            FieldPawnAndCarry(s);
+            PlayRound(s);
+            Assert.IsTrue(s.StartPrep());
+            PlayRound(s);   // R2 败
+
+            Assert.IsFalse(s.Combat.PlayerWon);
+            int survivors = 24;
+            Assert.AreEqual(GameSession.StartHp - (3 + survivors), s.PlayerHp,
+                "败 = DamageBase(3) + 存活数，惨胜扣血不重复计");
+            Assert.AreEqual(1, hp.Count, "仅战败一条扣血");
+        }
+
+        [Test]
+        public void Settle_PyrrhicWin_FloorOne()
+        {
+            var bus = new EventBus();
+            // 先把血压到 2：R2/R3/R4 必杀怪各扣 27 → 19；R7 十二只必杀怪扣 5+12=17 → 2。
+            // R8 惨胜（炮灰死、输出活）应扣 2，但保底 1 血 → 只扣 1。
+            var enemies = new EnemyTable(new[]
+            {
+                Round(2, LethalSwarm(24)),
+                Round(3, LethalSwarm(24)),
+                Round(4, LethalSwarm(24)),
+                Round(7, LethalSwarm(12)),
+                Round(8, Foe(50, 200, new Pos(4, 2), atkIv: 0.3f, range: 5)),
+            });
+            var s = New(bus, Tables(PawnAndCarry(), enemies));
+            Assert.IsTrue(s.StartRun());
+            FieldPawnAndCarry(s);
+            RunToPrep(s, 8);   // R1~R7：R2/3/4/7 败、其余空编成秒胜
+            Assert.AreEqual(2, s.PlayerHp, "前置败局把血压到 2");
+            PlayRound(s);   // R8 惨胜
+
+            Assert.IsTrue(s.Combat.PlayerWon);
+            Assert.AreEqual(1, s.PlayerHp, "惨胜扣血保底 1 血（不直接致死）");
+            Assert.IsFalse(s.RunOver, "保底 1 血不触发终局");
+        }
+
         [Test]
         public void Settle_BossLoss_ZeroHpGameOver()
         {
